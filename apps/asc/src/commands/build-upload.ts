@@ -292,6 +292,8 @@ export async function uploadBuild(
     {
       appId: input.appId,
       buildNumber: input.buildNumber,
+      marketingVersion: input.version,
+      platform: binary.platform,
       timeout: input.timeout,
       interval: input.interval,
     },

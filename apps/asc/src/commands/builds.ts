@@ -155,11 +155,15 @@ const MAX_BACKOFF_MS = 600_000;
 
 /**
  * Polls until the newest build with this build number leaves `PROCESSING`.
- * A build not visible yet (just uploaded) counts as still processing.
+ * A build not visible yet (just uploaded) counts as still processing. Versions
+ * and platforms can share a build number, so `builds upload` names its own.
  */
 export async function waitForBuild(
   client: AscClient,
-  input: z.output<typeof waitInput>,
+  input: z.output<typeof waitInput> & {
+    marketingVersion?: string;
+    platform?: string;
+  },
   { sleep, now, progress }: WaitDependencies,
 ): Promise<Build> {
   const deadline = now() + input.timeout * 60_000;
@@ -172,6 +176,8 @@ export async function waitForBuild(
     try {
       const response = await client.get<BuildsDocument>("/v1/builds", {
         ...buildsQuery(input.appId, input.buildNumber),
+        "filter[preReleaseVersion.version]": input.marketingVersion,
+        "filter[preReleaseVersion.platform]": input.platform,
         limit: 1,
       });
       backoffMs = 0;

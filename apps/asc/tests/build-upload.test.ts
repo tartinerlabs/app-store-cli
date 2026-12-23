@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AscClient } from "../src/asc/client.ts";
+import type { AscClient, AscQuery } from "../src/asc/client.ts";
 import {
   type AscClientProvider,
   createProgram,
@@ -285,6 +285,50 @@ describe("builds upload", () => {
       processingState: "INVALID",
     });
     expect(result.stderr).toContain("finished processing as INVALID");
+  });
+
+  it("should not take another version's or platform's build with the same number for the uploaded one", async () => {
+    const { client, provider } = uploadClient();
+    const answer = vi.mocked(client.get).getMockImplementation();
+    const states = ["PROCESSING", "VALID"];
+    vi.mocked(client.get).mockImplementation((async (
+      path: string,
+      query: AscQuery = {},
+    ) => {
+      if (
+        path !== "/v1/builds" ||
+        vi.mocked(client.post).mock.calls.length === 0
+      ) {
+        return answer?.(path, query);
+      }
+      const uploaded =
+        query["filter[preReleaseVersion.version]"] === "1.2.0" &&
+        query["filter[preReleaseVersion.platform]"] === "IOS";
+      return {
+        data: [
+          {
+            type: "builds",
+            id: uploaded ? "B1" : "OLD",
+            attributes: {
+              version: "42",
+              processingState: uploaded ? states.shift() : "VALID",
+            },
+          },
+        ],
+        links: { self: "x" },
+      };
+    }) as AscClient["get"]);
+    const result = await run(
+      [...args(await binary()), "--yes", "--wait"],
+      provider,
+      { sleep: async () => {}, now: () => 0 },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout).build).toMatchObject({
+      id: "B1",
+      processingState: "VALID",
+    });
+    expect(states).toEqual([]);
   });
 
   it("should refuse a build number the version already has", async () => {
