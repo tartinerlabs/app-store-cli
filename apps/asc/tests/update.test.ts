@@ -1,4 +1,14 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -64,6 +74,40 @@ describe("asc update", () => {
     }
     expect(runStep).not.toHaveBeenCalled();
   });
+
+  it("finds the checkout of a compiled binary through a link, not from a copy", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "asc-binary-")));
+    try {
+      const checkout = join(root, "checkout");
+      const binary = join(checkout, "apps/asc/dist/asc");
+      // The real build script, writing here so the installed binary is left alone.
+      execFileSync(process.execPath, ["run", "build", `--outfile=${binary}`], {
+        cwd: join(CHECKOUT, "apps/asc"),
+        stdio: "pipe",
+      });
+      await mkdir(join(checkout, "apps/asc/src/commands"), { recursive: true });
+      await writeFile(join(checkout, "apps/asc/src/commands/update.ts"), "");
+      const bin = join(root, "bin");
+      await mkdir(bin);
+      await symlink(binary, join(bin, "asc"));
+      await copyFile(binary, join(bin, "copy"));
+      const update = (name: string) =>
+        spawnSync(join(bin, name), ["update"], { cwd: root, encoding: "utf8" });
+
+      const linked = update("asc");
+      expect(linked.status).toBe(0);
+      expect(JSON.parse(linked.stdout)).toMatchObject({
+        dryRun: true,
+        checkout,
+      });
+
+      const copied = update("copy");
+      expect(copied.status).toBe(1);
+      expect(copied.stderr).toContain("Link to the binary there");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it("only prints the steps without --yes", async () => {
     const runStep = vi.fn<StepRunner>();

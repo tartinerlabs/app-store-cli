@@ -116,6 +116,45 @@ describe("createAscClient", () => {
     await expect(client.post("/v1/apps", {})).rejects.toThrow("is not JSON");
   });
 
+  it("should not reuse a connection left idle past the cutoff", async () => {
+    // The default sender, sent to a local server instead of Apple. Each
+    // connection has its own client port.
+    const ports: (number | undefined)[] = [];
+    using server = Bun.serve({
+      port: 0,
+      fetch(request, self) {
+        ports.push(self.requestIP(request)?.port);
+        return Response.json({ data: [] });
+      },
+    });
+    const { FetchSession } = Bun;
+    vi.spyOn(Bun, "FetchSession").mockImplementation(((
+      options: ConstructorParameters<typeof FetchSession>[0],
+    ) => {
+      const session = new FetchSession(options);
+      return {
+        fetch: (_url: URL, init?: RequestInit) =>
+          session.fetch(server.url, init),
+      };
+    }) as never);
+    const plain = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("not the session"));
+    try {
+      const client = await createAscClient(key("TEAMKEY001", ISSUER));
+      await client.post("/v1/apps", {});
+      await client.post("/v1/apps", {});
+      await Bun.sleep(5000);
+      await client.patch("/v1/apps", {});
+    } finally {
+      vi.mocked(Bun.FetchSession).mockRestore();
+      plain.mockRestore();
+    }
+    expect(ports).toHaveLength(3);
+    expect(ports[1]).toBe(ports[0]);
+    expect(ports[2]).not.toBe(ports[1]);
+  }, 15_000);
+
   it("should sign a fresh token for every request", async () => {
     const fetch = vi
       .fn<Fetch>()
