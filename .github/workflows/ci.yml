@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # GitLeaks reads the new commits
           persist-credentials: false
       # setup-bun does not read devEngines, so keep this version in step with package.json.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -29,3 +30,16 @@ jobs:
           - run: bun check
           - run: bun test --parallel
           - run: bun run build
+          - name: Scan new commits with GitLeaks
+            env:
+              VERSION: 8.30.1
+              SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+              RANGE: ${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
+            run: |
+              # GitLeaks passes when it cannot read the range, so check that first.
+              git rev-list --count "$RANGE"
+              archive="$RUNNER_TEMP/gitleaks.tar.gz"
+              curl -sSfL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+              echo "$SHA256  $archive" | sha256sum --check
+              tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+              "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="$RANGE"
