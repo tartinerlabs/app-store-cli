@@ -352,10 +352,14 @@ export async function setNomination(
       "Give at least one field to change, such as --name or --publish-date.",
     );
   }
-  const changed = (Object.keys(update) as EditableField[]).filter(
-    (field) =>
-      JSON.stringify(nomination[field]) !== JSON.stringify(update[field]),
-  );
+  const changed = (Object.keys(update) as EditableField[]).filter((field) => {
+    const current = nomination[field];
+    // The same instant can be written with another UTC offset.
+    if (field === "publishStartDate" || field === "publishEndDate") {
+      return Date.parse(String(current)) !== Date.parse(String(update[field]));
+    }
+    return JSON.stringify(current) !== JSON.stringify(update[field]);
+  });
   const eventsChanged =
     input.events !== undefined &&
     JSON.stringify([...input.events].sort()) !==

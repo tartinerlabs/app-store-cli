@@ -507,6 +507,41 @@ describe("game-center", () => {
       );
     });
 
+    it("should not count the same start in another UTC offset as a change", async () => {
+      const set = (recurrenceStartDate: string | undefined, start: string) => {
+        const { provider } = routed({
+          "/v2/gameCenterLeaderboards/LB1": {
+            data: {
+              ...leaderboard,
+              attributes: { ...leaderboard.attributes, recurrenceStartDate },
+            },
+          },
+        });
+        vi.mocked(console.log).mockClear();
+        return run(
+          [
+            "game-center",
+            "leaderboards",
+            "set",
+            "LB1",
+            "--recurrence-start",
+            start,
+          ],
+          provider,
+        ).then(({ stdout }) => JSON.parse(stdout));
+      };
+      const stored = "2026-12-31T16:00:00-08:00";
+      expect(await set(stored, "2027-01-01T00:00:00Z")).toMatchObject({
+        attributes: {},
+        changes: false,
+      });
+      const later = "2027-01-01T00:00:01Z";
+      expect((await set(stored, later)).attributes).toEqual({
+        recurrenceStartDate: later,
+      });
+      expect((await set(undefined, later)).changes).toBe(true);
+    });
+
     it("should refuse a locale change while a version is in review", async () => {
       const { provider } = routed({
         "/v2/gameCenterLeaderboards/LB1": { data: leaderboard },
