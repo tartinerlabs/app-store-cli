@@ -54,7 +54,7 @@ Paths are relative to `apps/asc`. `createProgram(getClient)` in `src/cli.ts` wir
 
 Each exports a Zod input schema and a function taking the `AscClient` (`get`, `post`, `patch`, `delete`, `upload`, `download`, `downloadSigned`; `post` and `patch` resolve undefined for a 204 and `delete` takes a body for relationship removals), the seam tests mock; `createProgram`'s second argument injects `sleep` and `now` for `builds wait`.
 
-Write commands go through `runWrite` in `src/cli.ts` and write by default: with `--dry-run` they read what they need, change nothing and return `dryRun: true` (a note goes to stderr). A new one needs the `DRY_RUN` option, `dryRun` in its input schema and a check of it before the first write; no parent command may define `--dry-run` too, since Commander would give it the value and the subcommand would write.
+Write commands go through `runWrite` in `src/cli.ts` and write by default: with `--dry-run` they read what they need, change nothing and return `dryRun: true` (a note goes to stderr). The result of a write also names what it replaced, deleted or skipped, from what it read before writing (a `set` command's old values are under `current`), since a direct run never shows the dry run. A new one needs the `DRY_RUN` option, `dryRun` in its input schema and a check of it before the first write; no parent command may define `--dry-run` too, since Commander would give it the value and the subcommand would write.
 
 The key comes from `--key-id`, `--issuer-id` and `--private-key` or `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY_PATH` (`src/asc/credentials.ts`) and is never stored. `src/asc/client.ts` signs a fresh 2-minute ES256 JWT per request with `src/asc/signing.ts` (WebCrypto).
 

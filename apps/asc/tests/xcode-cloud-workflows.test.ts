@@ -102,6 +102,18 @@ describe("xcode-cloud workflows set", () => {
       dryRun: false,
       action: "set",
       workflowId: "WF1",
+      current: {
+        name: "Release",
+        containerFilePath: "App.xcodeproj",
+        isEnabled: true,
+        clean: false,
+      },
+      update: {
+        name: "Release",
+        containerFilePath: "apps/apple/App.xcodeproj",
+        isEnabled: false,
+        clean: true,
+      },
       changed: ["containerFilePath", "isEnabled", "clean"],
     });
   });

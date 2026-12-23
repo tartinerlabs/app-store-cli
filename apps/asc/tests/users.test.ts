@@ -214,10 +214,22 @@ describe("users set", () => {
     });
     expect(asc.patch).not.toHaveBeenCalled();
 
-    await runCli(
+    vi.mocked(console.log).mockClear();
+    const done = await runCli(
       ["users", "set", "U1", "--role", "APP_MANAGER", "--app", "222"],
       asc,
     );
+    expect(JSON.parse(done.stdout)).toMatchObject({
+      dryRun: false,
+      current: { id: "U1", roles: ["DEVELOPER"], visibleApps: [{ id: "111" }] },
+      change: {
+        roles: ["APP_MANAGER"],
+        allAppsVisible: false,
+        visibleApps: ["222"],
+      },
+      user: { id: "U1" },
+    });
+    expect(done.stdout).not.toContain("pat@example.com");
     expect(asc.patch).toHaveBeenCalledWith("/v1/users/U1", {
       data: {
         type: "users",
@@ -276,8 +288,15 @@ describe("users remove", () => {
     expect(JSON.parse(dry.stdout).note).toContain("cannot be undone");
     expect(dry.stdout).not.toContain("pat@example.com");
     expect(asc.delete).not.toHaveBeenCalled();
-    await runCli(["users", "remove", "U1"], asc);
+    vi.mocked(console.log).mockClear();
+    const done = await runCli(["users", "remove", "U1"], asc);
     expect(asc.delete).toHaveBeenCalledWith("/v1/users/U1");
+    expect(JSON.parse(done.stdout)).toMatchObject({
+      dryRun: false,
+      userId: "U1",
+      user: { firstName: "Pat", lastName: "Lee", roles: ["DEVELOPER"] },
+    });
+    expect(done.stdout).not.toContain("pat@example.com");
   });
 });
 
@@ -317,7 +336,14 @@ describe("users invitations", () => {
     });
     await runCli(["users", "invitations", "cancel", "INV1", "--dry-run"], asc);
     expect(asc.delete).not.toHaveBeenCalled();
-    await runCli(["users", "invitations", "cancel", "INV1"], asc);
+    vi.mocked(console.log).mockClear();
+    const done = await runCli(["users", "invitations", "cancel", "INV1"], asc);
     expect(asc.delete).toHaveBeenCalledWith("/v1/userInvitations/INV1");
+    expect(JSON.parse(done.stdout)).toMatchObject({
+      dryRun: false,
+      invitationId: "INV1",
+      invitation: { firstName: "Sam", lastName: "Tan", roles: ["ADMIN"] },
+    });
+    expect(done.stdout).not.toContain("sam@example.com");
   });
 });

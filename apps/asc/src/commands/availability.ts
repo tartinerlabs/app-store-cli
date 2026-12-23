@@ -171,22 +171,20 @@ export async function setAvailability(
   const changing = territories.filter(
     (item) => Object.keys(diff(item)).length > 0,
   );
-  if (input.dryRun) {
-    return {
-      dryRun: true,
-      action,
-      appId: input.appId,
-      territories: territories.map((item) => ({
-        territory: item.territory,
-        available: item.available,
-        preOrderEnabled: item.preOrderEnabled,
-        releaseDate: item.releaseDate,
-        preOrderPublishDate: item.preOrderPublishDate,
-        contentStatuses: item.contentStatuses,
-        changes: diff(item),
-      })),
-    };
-  }
+  const base = {
+    action,
+    appId: input.appId,
+    territories: territories.map((item) => ({
+      territory: item.territory,
+      available: item.available,
+      preOrderEnabled: item.preOrderEnabled,
+      releaseDate: item.releaseDate,
+      preOrderPublishDate: item.preOrderPublishDate,
+      contentStatuses: item.contentStatuses,
+      changes: diff(item),
+    })),
+  };
+  if (input.dryRun) return { dryRun: true, ...base };
   const changed: string[] = [];
   let current: string | undefined;
   try {
@@ -221,5 +219,5 @@ export async function setAvailability(
       { cause: error },
     );
   }
-  return { dryRun: false, action, appId: input.appId, changed };
+  return { dryRun: false, ...base, changed };
 }

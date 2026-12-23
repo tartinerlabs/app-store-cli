@@ -114,6 +114,13 @@ describe("sandbox testers set", () => {
         attributes: { interruptPurchases: true },
       },
     });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      dryRun: false,
+      current: { id: "T1", interruptPurchases: false },
+      change: { interruptPurchases: true },
+      tester: { id: "T1" },
+    });
+    expect(result.stdout).not.toContain("@example.com");
   });
 
   it("should refuse an unknown tester and nothing to change", async () => {

@@ -643,7 +643,7 @@ export async function generateCodes(
     return { dryRun: false, ...plan, batchId: batch.data.id, saved };
   } catch (error) {
     throw new UploadIncompleteError(
-      `Apple made batch ${batch.data.id} but its codes were not saved; fetch them with subscriptions offers codes ${batch.data.id} --out <new file> (Apple may take a moment to make them).`,
+      `Apple made batch ${batch.data.id} but its codes were not saved; fetch them with subscriptions offers offer-codes codes ${batch.data.id} --out <new file> (Apple may take a moment to make them).`,
       { cause: error },
     );
   }

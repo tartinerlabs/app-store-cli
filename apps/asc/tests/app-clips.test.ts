@@ -328,7 +328,17 @@ describe("app-clips", () => {
         },
       },
     );
-    expect(JSON.parse(stdout).changed).toEqual(["action", "subtitle"]);
+    expect(JSON.parse(stdout)).toMatchObject({
+      dryRun: false,
+      experienceId: "D1",
+      current: {
+        action: "OPEN",
+        localizations: [{ locale: "en-US" }, { locale: "ja" }],
+      },
+      update: { action: "PLAY", locale: "fr-FR", subtitle: "Commander" },
+      newLocale: true,
+      changed: ["action", "subtitle"],
+    });
   });
 
   it("should patch an existing locale's subtitle only when it changes", async () => {
@@ -452,7 +462,7 @@ describe("app-clips", () => {
 
   it("should update or create the review detail's invocation URLs", async () => {
     const existing = routed(defaultRoutes());
-    await run(
+    const { stdout } = await run(
       [
         "app-clips",
         "review-detail",
@@ -475,6 +485,14 @@ describe("app-clips", () => {
         },
       },
     );
+
+    expect(JSON.parse(stdout)).toEqual({
+      dryRun: false,
+      action: "set",
+      experienceId: "D1",
+      current: ["https://example.com/clip"],
+      invocationUrls: ["https://example.com/a", "https://example.com/b"],
+    });
 
     const missing = routed(defaultRoutes(false));
     await run(
@@ -606,7 +624,12 @@ describe("app-clips", () => {
         },
       },
     );
-    expect(JSON.parse(stdout).changed).toEqual(["isPoweredBy"]);
+    expect(JSON.parse(stdout)).toMatchObject({
+      dryRun: false,
+      current: { id: "A1", isPoweredBy: false },
+      update: { action: "VIEW", isPoweredBy: true },
+      changed: ["isPoweredBy"],
+    });
   });
 
   it("should mark an advanced experience removed", async () => {

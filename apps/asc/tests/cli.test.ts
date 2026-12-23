@@ -1067,6 +1067,7 @@ describe("reviews reply and delete-reply", () => {
       action: "reply",
       reviewId: "R1",
       replaced: false,
+      previousResponse: null,
       response: {
         id: "NEW1",
         responseBody: "Fixed in 1.2",
@@ -1186,6 +1187,11 @@ describe("reviews reply and delete-reply", () => {
       action: "delete-reply",
       reviewId: "R1",
       deletedResponseId: "OLD1",
+      previousResponse: {
+        responseBody: "Old reply",
+        state: "PUBLISHED",
+        lastModifiedDate: "2026-11-02T00:00:00-07:00",
+      },
     });
   });
 
@@ -2055,8 +2061,11 @@ describe("testflight notes", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       dryRun: false,
       action: "notes",
+      build: { id: "B1", version: "42" },
       buildId: "B1",
       locale: "en-GB",
+      current: "Old notes",
+      whatsNew: "New notes",
       changed: true,
     });
   });
@@ -2304,8 +2313,16 @@ describe("metadata set", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       dryRun: false,
       action: "metadata",
+      version: {
+        id: "V1",
+        version: "2.4",
+        platform: "IOS",
+        state: "PREPARE_FOR_SUBMISSION",
+      },
       versionId: "V1",
       locale: "en-US",
+      current: { description: "Old description", keywords: "one,two" },
+      update: { description: "New description", keywords: "one,two" },
       changed: ["description"],
     });
   });
@@ -2489,8 +2506,11 @@ describe("app-info set", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       dryRun: false,
       action: "app-info",
+      appInfo: { id: "AI1", state: "PREPARE_FOR_SUBMISSION" },
       appInfoId: "AI1",
       locale: "en-US",
+      current: { subtitle: "Old subtitle" },
+      update: { subtitle: "New subtitle" },
       changed: ["subtitle"],
     });
   });
@@ -3241,6 +3261,12 @@ describe("screenshots reorder", () => {
     );
     expect(JSON.parse(result.stdout)).toMatchObject({
       dryRun: false,
+      placementType: "APP_SCREENSHOT",
+      current: [
+        { id: "P1", fileName: "1.png" },
+        { id: "P2", fileName: "2.png" },
+      ],
+      order: ["P2", "P1"],
       changed: true,
     });
   });
@@ -3345,6 +3371,15 @@ describe("screenshots delete", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       dryRun: false,
       action: "delete",
+      placements: [
+        expect.objectContaining({
+          id: "P1",
+          placementGroup: IPHONE,
+          fileName: "1.png",
+          version: "2.4",
+          locale: "en-US",
+        }),
+      ],
       deleted: ["P1"],
     });
   });
@@ -3764,10 +3799,15 @@ describe("custom-pages set", () => {
         },
       },
     );
-    expect(JSON.parse(result.stdout).changed).toEqual([
-      "deepLink",
-      "promotionalText",
-    ]);
+    expect(JSON.parse(result.stdout)).toEqual({
+      dryRun: false,
+      action: "set",
+      versionId: "CV1",
+      locale: "en-US",
+      current: { deepLink: "myapp://summer", promotionalText: "Old text" },
+      update: { deepLink: "myapp://winter", promotionalText: "New text" },
+      changed: ["deepLink", "promotionalText"],
+    });
   });
 
   it("should refuse a page version in review", async () => {
@@ -5135,7 +5175,17 @@ describe("events set", () => {
         attributes: { longDescription: "Long" },
       },
     });
-    expect(JSON.parse(result.stdout).changed).toEqual(["longDescription"]);
+    expect(JSON.parse(result.stdout)).toEqual({
+      dryRun: false,
+      action: "set",
+      event: EVENT_E1,
+      eventId: "E1",
+      locale: "en-US",
+      newLocale: false,
+      current: { name: "Winter challenge", longDescription: null },
+      update: { name: "Winter challenge", longDescription: "Long" },
+      changed: ["longDescription"],
+    });
   });
 
   it("should add a locale the event does not have", async () => {
@@ -5756,6 +5806,22 @@ describe("availability set", () => {
       dryRun: false,
       action: "add-territories",
       appId: "123",
+      territories: [
+        expect.objectContaining({ territory: "USA", changes: {} }),
+        {
+          territory: "GBR",
+          available: false,
+          preOrderEnabled: false,
+          releaseDate: null,
+          preOrderPublishDate: null,
+          contentStatuses: ["CANNOT_SELL"],
+          changes: { available: true },
+        },
+        expect.objectContaining({
+          territory: "JPN",
+          changes: { available: true },
+        }),
+      ],
       changed: ["GBR", "JPN"],
     });
   });
@@ -5919,8 +5985,15 @@ describe("age-rating set", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       dryRun: false,
       action: "age-rating",
+      appInfo: { id: "AI1", state: "PREPARE_FOR_SUBMISSION" },
       appInfoId: "AI1",
       declarationId: "D1",
+      current: { gambling: false, violenceRealistic: "NONE", lootBox: null },
+      update: {
+        gambling: false,
+        violenceRealistic: "INFREQUENT",
+        lootBox: true,
+      },
       changed: ["violenceRealistic", "lootBox"],
     });
   });

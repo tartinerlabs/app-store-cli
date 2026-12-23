@@ -802,19 +802,15 @@ export async function reorderScreenshots(
   const changes = current.some(
     ({ id }, index) => input.placements[index] !== id,
   );
-  if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "reorder",
-      version,
-      locale: input.locale,
-      placementGroup: input.group,
-      placementType,
-      current: current.map(show),
-      order,
-      changes,
-    };
-  }
+  const base = {
+    action: "reorder",
+    version,
+    locale: input.locale,
+    placementGroup: input.group,
+    placementType,
+    current: current.map(show),
+  };
+  if (input.dryRun) return { dryRun: true, ...base, order, changes };
   if (changes) {
     await orderPlacements(
       client,
@@ -825,10 +821,8 @@ export async function reorderScreenshots(
   }
   return {
     dryRun: false,
-    action: "reorder",
+    ...base,
     versionId: input.versionId,
-    locale: input.locale,
-    placementGroup: input.group,
     order: input.placements,
     changed: changes,
   };
@@ -936,15 +930,14 @@ export async function deleteScreenshots(
     }
     placements.push({ ...placement, ...parent });
   }
-  if (input.dryRun) {
-    return { dryRun: true, action: "delete", placements };
-  }
+  const base = { action: "delete", placements };
+  if (input.dryRun) return { dryRun: true, ...base };
   for (const { id } of placements) {
     await client.delete(`/v1/appAssetLibraryPlacements/${id}`);
   }
   return {
     dryRun: false,
-    action: "delete",
+    ...base,
     deleted: placements.map(({ id }) => id),
   };
 }

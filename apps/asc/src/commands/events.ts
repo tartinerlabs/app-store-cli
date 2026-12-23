@@ -476,24 +476,23 @@ export async function setEvent(
       update[field] !== undefined &&
       (!localization || localization[field] !== update[field]),
   );
+  const base = {
+    action: "set",
+    event,
+    locale: input.locale,
+    newLocale: !localization,
+    current: localization
+      ? Object.fromEntries(
+          Object.keys(update).map((field) => [
+            field,
+            localization[field as keyof typeof update],
+          ]),
+        )
+      : null,
+    update,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "set",
-      event,
-      locale: input.locale,
-      newLocale: !localization,
-      current: localization
-        ? Object.fromEntries(
-            Object.keys(update).map((field) => [
-              field,
-              localization[field as keyof typeof update],
-            ]),
-          )
-        : null,
-      update,
-      changes: changed.length > 0,
-    };
+    return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   if (changed.length > 0) {
     await saveLocalization(
@@ -504,13 +503,7 @@ export async function setEvent(
       localization,
     );
   }
-  return {
-    dryRun: false,
-    action: "set",
-    eventId: input.eventId,
-    locale: input.locale,
-    changed,
-  };
+  return { dryRun: false, ...base, eventId: input.eventId, changed };
 }
 
 export const uploadEventInput = z.object({

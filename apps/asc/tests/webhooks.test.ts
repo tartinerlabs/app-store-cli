@@ -240,6 +240,7 @@ describe("webhooks set", () => {
     });
     expect(asc.patch).not.toHaveBeenCalled();
 
+    vi.mocked(console.log).mockClear();
     const done = await runCli(
       [
         "webhooks",
@@ -266,6 +267,12 @@ describe("webhooks set", () => {
           secret: SECRET,
         },
       },
+    });
+    expect(JSON.parse(done.stdout)).toMatchObject({
+      dryRun: false,
+      current: { id: "WH1", enabled: true },
+      change: { enabled: false, secret: "environment variable NEW_SECRET" },
+      webhook: { id: "WH1" },
     });
     expect(`${dry.stdout}${done.stdout}`).not.toContain(SECRET);
   });
@@ -300,8 +307,18 @@ describe("webhooks delete and ping", () => {
     expect(asc.delete).not.toHaveBeenCalled();
     expect(asc.post).not.toHaveBeenCalled();
 
-    await runCli(["webhooks", "delete", "WH1"], asc);
+    vi.mocked(console.log).mockClear();
+    const deleted = await runCli(["webhooks", "delete", "WH1"], asc);
     expect(asc.delete).toHaveBeenCalledWith("/v1/webhooks/WH1");
+    expect(JSON.parse(deleted.stdout)).toMatchObject({
+      dryRun: false,
+      webhookId: "WH1",
+      webhook: {
+        id: "WH1",
+        name: webhook.attributes.name,
+        url: webhook.attributes.url,
+      },
+    });
     vi.mocked(console.log).mockClear();
     const ping = await runCli(["webhooks", "ping", "WH1"], asc);
     expect(asc.post).toHaveBeenCalledWith("/v1/webhookPings", {

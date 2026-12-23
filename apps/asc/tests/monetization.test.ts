@@ -210,6 +210,36 @@ describe("iap writes", () => {
     });
   });
 
+  it.each([
+    ["iap", "/v2/inAppPurchases/P1", "inAppPurchases", "inAppPurchase"],
+    ["subscriptions", "/v1/subscriptions/P1", "subscriptions", "subscription"],
+  ])(
+    "should return the old values from %s set",
+    async (command, path, type, key) => {
+      const product = (reviewNote: string) => ({
+        data: { type, id: "P1", attributes: { name: "Coins", reviewNote } },
+      });
+      const { client, provider } = mock(
+        { [path]: product("Old note") },
+        { [`PATCH ${path}`]: product("New note") },
+      );
+      const result = await run(
+        [command, "set", "P1", "--review-note", "New note"],
+        provider,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(client.patch).toHaveBeenCalledWith(path, {
+        data: { type, id: "P1", attributes: { reviewNote: "New note" } },
+      });
+      expect(result.json()).toMatchObject({
+        dryRun: false,
+        current: { id: "P1", reviewNote: "Old note" },
+        changes: { reviewNote: "New note" },
+        [key]: { id: "P1", reviewNote: "New note" },
+      });
+    },
+  );
+
   it("should refuse a type Apple does not have", async () => {
     const { provider } = mock({});
     const result = await run(
@@ -1463,6 +1493,42 @@ describe("subscriptions offers", () => {
     );
     expect(again.exitCode).toBe(1);
     expect(again.stderr).toContain("already exists");
+  });
+
+  it("should name the command that fetches codes it could not save", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "asc-codes-"));
+    const { provider } = mock(
+      {
+        "/v1/subscriptionOfferCodes/OC1": {
+          data: { type: "subscriptionOfferCodes", id: "OC1", attributes: {} },
+        },
+      },
+      {
+        "POST /v1/subscriptionOfferCodeOneTimeUseCodes": {
+          data: { type: "subscriptionOfferCodeOneTimeUseCodes", id: "B1" },
+        },
+      },
+    );
+    const result = await run(
+      [
+        "subscriptions",
+        "offers",
+        "offer-codes",
+        "generate",
+        "OC1",
+        "--count",
+        "2",
+        "--expires",
+        "2027-01-01",
+        "--out",
+        join(dir, "codes.csv"),
+      ],
+      provider,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "subscriptions offers offer-codes codes B1 --out",
+    );
   });
 
   it("should deactivate an offer code", async () => {

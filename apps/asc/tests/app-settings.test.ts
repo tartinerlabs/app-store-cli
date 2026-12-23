@@ -146,6 +146,15 @@ describe("app-info categories", () => {
         },
       },
     });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      dryRun: false,
+      current: {
+        primarySubcategoryOne: "GAMES_ACTION",
+        secondaryCategory: null,
+      },
+      update: { primarySubcategoryOne: null, secondaryCategory: "EDUCATION" },
+      changed: ["primarySubcategoryOne", "secondaryCategory"],
+    });
   });
 
   it("names the valid categories and subcategories", async () => {
@@ -226,6 +235,16 @@ describe("apps content-rights", () => {
         id: "123",
         attributes: { contentRightsDeclaration: "USES_THIRD_PARTY_CONTENT" },
       },
+    });
+    expect(JSON.parse(result.stdout)).toEqual({
+      dryRun: false,
+      action: "content-rights",
+      app: { id: "123", name: "Puzzler" },
+      appId: "123",
+      current: null,
+      update: "USES_THIRD_PARTY_CONTENT",
+      contentRightsDeclaration: "USES_THIRD_PARTY_CONTENT",
+      changed: true,
     });
   });
 

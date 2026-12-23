@@ -726,7 +726,12 @@ export async function setIap(
   const updated = await client.patch<{ data: AscResource<Attributes> }>(path, {
     data: { type: "inAppPurchases", id: input.iapId, attributes: changed },
   });
-  return { dryRun: false, ...plan, inAppPurchase: shapeIap(updated.data) };
+  return {
+    dryRun: false,
+    ...plan,
+    current: plan.inAppPurchase,
+    inAppPurchase: shapeIap(updated.data),
+  };
 }
 
 interface LocalizeTarget {
@@ -1417,6 +1422,7 @@ export async function setSubscription(
   return {
     dryRun: false,
     ...plan,
+    current: plan.subscription,
     subscription: shapeSubscription(updated.data),
   };
 }

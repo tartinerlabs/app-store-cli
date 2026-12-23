@@ -167,16 +167,15 @@ export async function setAppInfo(
     update[field] = input[field];
   }
   const changed = given.filter((field) => current[field] !== update[field]);
+  const base = {
+    action: "app-info",
+    appInfo: { id: input.appInfoId, state },
+    locale: input.locale,
+    current,
+    update,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "app-info",
-      appInfo: { id: input.appInfoId, state },
-      locale: input.locale,
-      current,
-      update,
-      changes: changed.length > 0,
-    };
+    return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   if (changed.length > 0) {
     await client.patch(`/v1/appInfoLocalizations/${existing.id}`, {
@@ -189,13 +188,7 @@ export async function setAppInfo(
       },
     });
   }
-  return {
-    dryRun: false,
-    action: "app-info",
-    appInfoId: input.appInfoId,
-    locale: input.locale,
-    changed,
-  };
+  return { dryRun: false, ...base, appInfoId: input.appInfoId, changed };
 }
 
 /** A category option: an id from /v1/appCategories, or `none` to clear it. */
@@ -314,15 +307,14 @@ export async function setCategories(
     throw new InvalidInputError("An app needs a primary category.");
   }
   const changed = CATEGORIES.filter((name) => current[name] !== next[name]);
+  const base = {
+    action: "categories",
+    appInfo: { id: input.appInfoId, state },
+    current,
+    update: next,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "categories",
-      appInfo: { id: input.appInfoId, state },
-      current,
-      update: next,
-      changes: changed.length > 0,
-    };
+    return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   if (changed.length > 0) {
     await client.patch(`/v1/appInfos/${input.appInfoId}`, {
@@ -343,10 +335,5 @@ export async function setCategories(
       },
     });
   }
-  return {
-    dryRun: false,
-    action: "categories",
-    appInfoId: input.appInfoId,
-    changed,
-  };
+  return { dryRun: false, ...base, appInfoId: input.appInfoId, changed };
 }

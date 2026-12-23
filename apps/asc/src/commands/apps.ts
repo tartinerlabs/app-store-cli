@@ -78,16 +78,13 @@ export async function setContentRights(
   });
   const current = data.attributes?.contentRightsDeclaration ?? null;
   const changes = current !== input.declaration;
-  if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "content-rights",
-      app: { id: input.appId, name: data.attributes?.name },
-      current,
-      update: input.declaration,
-      changes,
-    };
-  }
+  const base = {
+    action: "content-rights",
+    app: { id: input.appId, name: data.attributes?.name },
+    current,
+    update: input.declaration,
+  };
+  if (input.dryRun) return { dryRun: true, ...base, changes };
   if (changes) {
     await client.patch(`/v1/apps/${input.appId}`, {
       data: {
@@ -99,7 +96,7 @@ export async function setContentRights(
   }
   return {
     dryRun: false,
-    action: "content-rights",
+    ...base,
     appId: input.appId,
     contentRightsDeclaration: input.declaration,
     changed: changes,

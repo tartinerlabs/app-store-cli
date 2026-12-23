@@ -113,16 +113,15 @@ export async function setAgeRating(
   const changed = Object.keys(update).filter(
     (name) => current[name] !== update[name],
   );
+  const base = {
+    action: "age-rating",
+    appInfo: { id: input.appInfoId, state },
+    declarationId: declaration.id,
+    current,
+    update,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "age-rating",
-      appInfo: { id: input.appInfoId, state },
-      declarationId: declaration.id,
-      current,
-      update,
-      changes: changed.length > 0,
-    };
+    return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   if (changed.length > 0) {
     try {
@@ -149,11 +148,5 @@ export async function setAgeRating(
       throw error;
     }
   }
-  return {
-    dryRun: false,
-    action: "age-rating",
-    appInfoId: input.appInfoId,
-    declarationId: declaration.id,
-    changed,
-  };
+  return { dryRun: false, ...base, appInfoId: input.appInfoId, changed };
 }

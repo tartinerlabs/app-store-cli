@@ -321,7 +321,13 @@ describe("nominations", () => {
         attributes: { description: "New levels and a boss" },
       },
     });
-    expect(JSON.parse(stdout).changed).toEqual(["description"]);
+    expect(JSON.parse(stdout)).toMatchObject({
+      dryRun: false,
+      nominationId: "N1",
+      current: { name: "Winter update", description: "New levels" },
+      update: { name: "Winter update", description: "New levels and a boss" },
+      changed: ["description"],
+    });
   });
 
   it("should not count the same time in another UTC offset as a change", async () => {

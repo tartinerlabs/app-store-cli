@@ -162,7 +162,7 @@ describe("testflight info", () => {
     });
     expect(patch).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
-    await run(
+    const done = await run(
       [
         "testflight",
         "info",
@@ -183,6 +183,13 @@ describe("testflight info", () => {
       },
     });
     expect(post).not.toHaveBeenCalled();
+    expect(done.json()).toMatchObject({
+      dryRun: false,
+      created: false,
+      current: { description: "Old", feedbackEmail: "beta@example.com" },
+      changes: { description: "New" },
+      changed: true,
+    });
   });
 
   it("set creates a missing locale", async () => {
@@ -264,6 +271,13 @@ describe("testflight review-details set", () => {
         id: "RD1",
         attributes: { notes: "Hi", demoAccountPassword: "new-secret-pass" },
       },
+    });
+    expect(done.json()).toMatchObject({
+      dryRun: false,
+      current: dry.json().current,
+      changes: { notes: "Hi" },
+      changed: ["notes"],
+      setDemoAccountPassword: true,
     });
   });
 
@@ -422,7 +436,7 @@ describe("testflight groups create, set and delete", () => {
     const { client, patch } = mockClient({
       "/v1/betaGroups/G1": () => groupResource(),
     });
-    await run(
+    const result = await run(
       [
         "testflight",
         "groups",
@@ -446,6 +460,17 @@ describe("testflight groups create, set and delete", () => {
           feedbackEnabled: false,
         },
       },
+    });
+    expect(result.json()).toMatchObject({
+      dryRun: false,
+      groupId: "G1",
+      current: {
+        name: "Beta",
+        publicLinkEnabled: false,
+        publicLinkLimit: null,
+        feedbackEnabled: true,
+      },
+      changes: { publicLinkEnabled: true, feedbackEnabled: false },
     });
   });
 
@@ -494,8 +519,16 @@ describe("testflight groups create, set and delete", () => {
     );
     expect(dry.json().note).toContain("cannot be undone");
     expect(del).not.toHaveBeenCalled();
-    await run(["testflight", "groups", "delete", "G1"], client);
+    vi.mocked(console.log).mockClear();
+    const done = await run(["testflight", "groups", "delete", "G1"], client);
     expect(del).toHaveBeenCalledWith("/v1/betaGroups/G1");
+    expect(done.json()).toEqual({
+      dryRun: false,
+      action: "delete-group",
+      group: { id: "G1", name: "Beta", internal: false },
+      appId: "123",
+      groupId: "G1",
+    });
   });
 });
 
@@ -837,7 +870,16 @@ describe("builds expire, latest and dsyms", () => {
     expect(patch).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
     const done = await run(["builds", "expire", "123", "--keep", "1"], client);
-    expect(done.json()).toMatchObject({ count: 2, expired: ["B2", "B1"] });
+    expect(done.json()).toMatchObject({
+      dryRun: false,
+      keep: 1,
+      count: 2,
+      expired: ["B2", "B1"],
+      builds: [
+        { id: "B2", version: "11", expired: true },
+        { id: "B1", version: "10", expired: true },
+      ],
+    });
     expect(patch).toHaveBeenCalledWith("/v1/builds/B1", {
       data: { type: "builds", id: "B1", attributes: { expired: true } },
     });
@@ -864,6 +906,15 @@ describe("builds expire, latest and dsyms", () => {
       client,
     );
     expect(dry.json().builds.map((b: { id: string }) => b.id)).toEqual(["B1"]);
+    vi.mocked(console.log).mockClear();
+    const done = await run(
+      ["builds", "expire", "123", "--older-than", "B2"],
+      client,
+    );
+    expect(done.json()).toMatchObject({
+      olderThan: { id: "B2", version: "11" },
+      expired: ["B1"],
+    });
   });
 
   it("--older-than keeps a later build whose date has another UTC offset", async () => {

@@ -435,7 +435,11 @@ describe("metadata push", () => {
     await writeListing(
       { "en-US": { promotionalText: "New season" } },
       "2025 Example Ltd",
-      ["en-US/IPHONE_67-01-new.png", "en-US/IPHONE_67-02-home.png"],
+      [
+        "en-US/IPHONE_67-01-new.png",
+        "en-US/IPHONE_67-02-home.png",
+        "en-US/notes.txt",
+      ],
     );
     const { client, post } = listingClient({
       placements: [
@@ -476,6 +480,36 @@ describe("metadata push", () => {
     expect(
       ordering[1].data.relationships.orderedPlacements.data.map(({ id }) => id),
     ).toEqual([newPlacement, "P1"]);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      dryRun: false,
+      version: { id: "V1" },
+      lint: { errors: 0 },
+      skipped: ["en-US/notes.txt"],
+      removed: [
+        {
+          locale: "en-US",
+          id: "P2",
+          placementType: "APP_SCREENSHOT",
+          placementGroup: "IPHONE_67",
+          fileName: "gone.png",
+        },
+      ],
+      plan: {
+        locales: [
+          {
+            locale: "en-US",
+            version: [
+              {
+                field: "promotionalText",
+                change: "changed",
+                from: "Play now",
+                to: "New season",
+              },
+            ],
+          },
+        ],
+      },
+    });
   });
 
   it("stops on lint errors before reading App Store Connect", async () => {
