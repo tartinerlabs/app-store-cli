@@ -125,7 +125,7 @@ describe("nominations", () => {
       id: "N1",
       attributes: {
         ...nomination().data.attributes,
-        lastModifiedDate: "2026-12-01T00:00:00Z",
+        lastModifiedDate: "2026-11-01T01:30:00-07:00",
       },
     };
     const submitted = {
@@ -133,7 +133,8 @@ describe("nominations", () => {
       id: "N2",
       attributes: {
         ...nomination("SUBMITTED").data.attributes,
-        lastModifiedDate: "2026-12-05T00:00:00Z",
+        // Later, though its text sorts first: the UTC offset changed between them.
+        lastModifiedDate: "2026-11-01T01:10:00-08:00",
       },
     };
     const { client, provider } = routed({});

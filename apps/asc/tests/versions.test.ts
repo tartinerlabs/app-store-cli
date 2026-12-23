@@ -152,6 +152,29 @@ function versionsClient({
   return client;
 }
 
+describe("versions", () => {
+  it("lists the newest first across a change of UTC offset", async () => {
+    const version = (id: string, createdDate: string) => ({
+      type: "appStoreVersions",
+      id,
+      attributes: { createdDate },
+    });
+    const client = versionsClient();
+    client.get = vi.fn(async () => ({
+      data: [
+        version("OLDER", "2026-11-01T01:30:00-07:00"),
+        version("NEWER", "2026-11-01T01:10:00-08:00"),
+      ],
+      links: { self: "x" },
+    })) as unknown as AscClient["get"];
+    const result = await run(["versions", "123"], client);
+    expect(result.exitCode).toBe(0);
+    expect(
+      JSON.parse(result.stdout).versions.map((v: { id: string }) => v.id),
+    ).toEqual(["NEWER", "OLDER"]);
+  });
+});
+
 describe("versions create", () => {
   it("shows the version and what would be copied without writing", async () => {
     const client = versionsClient();

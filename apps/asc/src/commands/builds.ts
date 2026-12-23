@@ -390,7 +390,8 @@ export async function expireBuilds(
           build.id !== cutoff.id &&
           build.uploadedDate !== undefined &&
           cutoff.uploadedDate !== undefined &&
-          build.uploadedDate < cutoff.uploadedDate &&
+          // Dates carry mixed UTC offsets, so compare instants, not strings.
+          Date.parse(build.uploadedDate) < Date.parse(cutoff.uploadedDate) &&
           (input.platform !== undefined || build.platform === cutoff.platform),
       )
     : unexpired.slice(input.keep);

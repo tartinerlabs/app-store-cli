@@ -194,8 +194,10 @@ export async function listNominations(
   );
   const nominations = responses
     .flatMap((response) => response.data.map(shapeNomination))
-    .sort((a, b) =>
-      (b.lastModifiedDate ?? "").localeCompare(a.lastModifiedDate ?? ""),
+    .sort(
+      (a, b) =>
+        (Date.parse(b.lastModifiedDate ?? "") || 0) -
+        (Date.parse(a.lastModifiedDate ?? "") || 0),
     );
   const [only] = responses;
   if (states.length === 1 && only) {

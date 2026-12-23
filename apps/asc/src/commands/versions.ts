@@ -95,8 +95,13 @@ export async function listVersions(
       createdDate: version.attributes?.createdDate,
       build: related<{ version?: string }>(response, version, "build")?.version,
     }))
-    // The endpoint has no sort parameter.
-    .sort((a, b) => (b.createdDate ?? "").localeCompare(a.createdDate ?? ""));
+    // The endpoint has no sort parameter. Dates carry mixed UTC offsets, so
+    // compare instants, not strings.
+    .sort(
+      (a, b) =>
+        (Date.parse(b.createdDate ?? "") || 0) -
+        (Date.parse(a.createdDate ?? "") || 0),
+    );
   return { versions, ...pageInfo(response) };
 }
 

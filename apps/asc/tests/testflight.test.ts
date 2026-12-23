@@ -850,6 +850,35 @@ describe("builds expire, latest and dsyms", () => {
     expect(dry.json().builds.map((b: { id: string }) => b.id)).toEqual(["B1"]);
   });
 
+  it("--older-than keeps a later build whose date has another UTC offset", async () => {
+    const cutoff = build("B1", "10", "2026-11-01T01:30:00-07:00");
+    const { client } = mockClient({
+      "/v1/builds": () => ({
+        ...unexpired(),
+        data: [
+          build("B2", "11", "2026-11-01T01:10:00-08:00"),
+          cutoff,
+          build("B0", "9", "2026-11-01T01:20:00-07:00"),
+        ],
+      }),
+      "/v1/builds/B1": () => ({
+        data: {
+          ...cutoff,
+          relationships: {
+            ...cutoff.relationships,
+            app: { data: { type: "apps", id: "123" } },
+          },
+        },
+        included: unexpired().included,
+      }),
+    });
+    const dry = await run(
+      ["builds", "expire", "123", "--older-than", "B1"],
+      client,
+    );
+    expect(dry.json().builds.map((b: { id: string }) => b.id)).toEqual(["B0"]);
+  });
+
   it("names what was done when a bulk expiry stops partway", async () => {
     const { client, patch } = mockClient({ "/v1/builds": unexpired });
     patch.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("boom"));
