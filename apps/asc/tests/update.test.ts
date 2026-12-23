@@ -1,9 +1,14 @@
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { createProgram } from "../src/cli.ts";
-import { CHECKOUT, type StepRunner } from "../src/commands/update.ts";
+import {
+  CHECKOUT,
+  type StepRunner,
+  updateCheckout,
+} from "../src/commands/update.ts";
 import { CredentialsError, LocalCommandError } from "../src/utils/errors.ts";
 
 async function run(args: string[], runStep: StepRunner) {
@@ -48,6 +53,16 @@ afterEach(() => {
 describe("asc update", () => {
   it("finds the repository root", () => {
     expect(existsSync(join(CHECKOUT, "bun.lock"))).toBe(true);
+  });
+
+  it("refuses to run anywhere but its checkout", async () => {
+    const runStep = vi.fn<StepRunner>();
+    for (const yes of [false, true]) {
+      await expect(
+        updateCheckout({ yes }, runStep, tmpdir()),
+      ).rejects.toBeInstanceOf(LocalCommandError);
+    }
+    expect(runStep).not.toHaveBeenCalled();
   });
 
   it("only prints the steps without --yes", async () => {

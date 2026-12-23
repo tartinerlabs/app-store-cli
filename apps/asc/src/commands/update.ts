@@ -1,14 +1,21 @@
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import * as z from "zod";
 import { LocalCommandError } from "../utils/errors.ts";
 
-// Updates the checkout this CLI runs from: asc is run from a clone (a launcher
-// script points at apps/asc/dist/index.js), so updating means pulling and
-// rebuilding that clone. The other CLIs in the clone are rebuilt too.
+// Updates the checkout this CLI runs from: asc is a binary built in a clone
+// (~/.local/bin links to apps/asc/dist/asc), so updating means pulling and
+// rebuilding that clone. aso, in the same clone, is rebuilt too. The build
+// replaces the binary with a new file, so the running one is not disturbed.
 
-/** The repository root: four levels up from src/commands or dist/commands. */
-export const CHECKOUT = fileURLToPath(new URL("../../../../", import.meta.url));
+/**
+ * The repository root. A compiled binary has no source folder on disk, so it
+ * counts up from its own path; process.execPath has symlinks resolved.
+ */
+export const CHECKOUT = Bun.isStandaloneExecutable
+  ? resolve(dirname(process.execPath), "../../..")
+  : resolve(import.meta.dir, "../../../..");
 
 const STEPS: [string, string[]][] = [
   ["git", ["pull", "--ff-only"]],
@@ -47,6 +54,11 @@ export async function updateCheckout(
   run: StepRunner = runStep,
   checkout: string = CHECKOUT,
 ) {
+  if (!existsSync(join(checkout, "apps/asc/src/commands/update.ts"))) {
+    throw new LocalCommandError(
+      `asc update needs asc to run from apps/asc/dist in its checkout, and ${checkout} is not one. Link to the binary there instead of copying it.`,
+    );
+  }
   const steps = STEPS.map(([command, args]) => [command, ...args].join(" "));
   if (!input.yes) return { dryRun: true, checkout, steps };
   for (const [command, args] of STEPS) {
