@@ -151,6 +151,7 @@ describe("testflight info", () => {
         "New",
         "--feedback-email",
         "beta@example.com",
+        "--dry-run",
       ],
       client,
     );
@@ -171,7 +172,6 @@ describe("testflight info", () => {
         "en-US",
         "--description",
         "New",
-        "--yes",
       ],
       client,
     );
@@ -199,7 +199,6 @@ describe("testflight info", () => {
         "fr-FR",
         "--privacy-url",
         "https://example.com/privacy",
-        "--yes",
       ],
       client,
     );
@@ -218,7 +217,7 @@ describe("testflight info", () => {
   it("set refuses a call with nothing to set", async () => {
     const { client } = mockClient({});
     const result = await run(
-      ["testflight", "info", "set", "123", "--locale", "en-US"],
+      ["testflight", "info", "set", "123", "--locale", "en-US", "--dry-run"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -233,7 +232,15 @@ describe("testflight review-details set", () => {
       "/v1/apps/123/betaAppReviewDetail": () => reviewDetail(),
     });
     const dry = await run(
-      ["testflight", "review-details", "set", "123", "--notes", "Hi"],
+      [
+        "testflight",
+        "review-details",
+        "set",
+        "123",
+        "--notes",
+        "Hi",
+        "--dry-run",
+      ],
       client,
     );
     expect(dry.json()).toMatchObject({
@@ -244,7 +251,7 @@ describe("testflight review-details set", () => {
     expect(patch).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
     const done = await run(
-      ["testflight", "review-details", "set", "123", "--notes", "Hi", "--yes"],
+      ["testflight", "review-details", "set", "123", "--notes", "Hi"],
       client,
     );
     for (const output of [dry.stdout, dry.stderr, done.stdout, done.stderr]) {
@@ -269,14 +276,7 @@ describe("testflight review-details set", () => {
         }),
     });
     const result = await run(
-      [
-        "testflight",
-        "review-details",
-        "set",
-        "123",
-        "--demo-account-required",
-        "--yes",
-      ],
+      ["testflight", "review-details", "set", "123", "--demo-account-required"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -296,6 +296,7 @@ describe("testflight review-details set", () => {
         "not-an-email",
         "--demo-account-password",
         "flag-secret",
+        "--dry-run",
       ],
       client,
     );
@@ -336,7 +337,6 @@ describe("testflight groups create, set and delete", () => {
         "QA",
         "--internal",
         "--all-builds",
-        "--yes",
       ],
       client,
     );
@@ -370,6 +370,7 @@ describe("testflight groups create, set and delete", () => {
         "--public-link",
         "--public-link-limit",
         "500",
+        "--dry-run",
       ],
       client,
     );
@@ -390,7 +391,16 @@ describe("testflight groups create, set and delete", () => {
       "/v1/betaGroups": () => ({ data: [{ type: "betaGroups", id: "G9" }] }),
     });
     const result = await run(
-      ["testflight", "groups", "create", "123", "--name", "QA", "--external"],
+      [
+        "testflight",
+        "groups",
+        "create",
+        "123",
+        "--name",
+        "QA",
+        "--external",
+        "--dry-run",
+      ],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -401,7 +411,7 @@ describe("testflight groups create, set and delete", () => {
   it("refuses a group with neither --internal nor --external", async () => {
     const { client } = mockClient({});
     const result = await run(
-      ["testflight", "groups", "create", "123", "--name", "QA"],
+      ["testflight", "groups", "create", "123", "--name", "QA", "--dry-run"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -422,7 +432,6 @@ describe("testflight groups create, set and delete", () => {
         "--public-link-limit",
         "100",
         "--no-feedback",
-        "--yes",
       ],
       client,
     );
@@ -450,7 +459,7 @@ describe("testflight groups create, set and delete", () => {
         }),
     });
     await run(
-      ["testflight", "groups", "set", "G1", "--no-public-link-limit", "--yes"],
+      ["testflight", "groups", "set", "G1", "--no-public-link-limit"],
       client,
     );
     expect(patch).toHaveBeenCalledWith("/v1/betaGroups/G1", {
@@ -467,7 +476,7 @@ describe("testflight groups create, set and delete", () => {
       "/v1/betaGroups/G1": () => groupResource({ isInternalGroup: true }),
     });
     const result = await run(
-      ["testflight", "groups", "set", "G1", "--public-link", "--yes"],
+      ["testflight", "groups", "set", "G1", "--public-link"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -475,14 +484,17 @@ describe("testflight groups create, set and delete", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("delete says it cannot be undone, then deletes with --yes", async () => {
+  it("delete says it cannot be undone, then deletes", async () => {
     const { client, del } = mockClient({
       "/v1/betaGroups/G1": () => groupResource(),
     });
-    const dry = await run(["testflight", "groups", "delete", "G1"], client);
+    const dry = await run(
+      ["testflight", "groups", "delete", "G1", "--dry-run"],
+      client,
+    );
     expect(dry.json().note).toContain("cannot be undone");
     expect(del).not.toHaveBeenCalled();
-    await run(["testflight", "groups", "delete", "G1", "--yes"], client);
+    await run(["testflight", "groups", "delete", "G1"], client);
     expect(del).toHaveBeenCalledWith("/v1/betaGroups/G1");
   });
 });
@@ -529,6 +541,7 @@ describe("testflight testers import and export", () => {
         "G1",
         "--group",
         "G2",
+        "--dry-run",
       ],
       client,
     );
@@ -545,7 +558,7 @@ describe("testflight testers import and export", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("adds and invites with --yes", async () => {
+  it("adds and invites", async () => {
     const file = await csv(
       "email,firstName,lastName\nknown@example.com,Kim,Known\nnew@example.com,Nat,New\n",
     );
@@ -560,7 +573,6 @@ describe("testflight testers import and export", () => {
         file,
         "--group",
         "G1,G2",
-        "--yes",
       ],
       client,
     );
@@ -603,7 +615,6 @@ describe("testflight testers import and export", () => {
         file,
         "--group",
         "G1",
-        "--yes",
       ],
       client,
     );
@@ -627,6 +638,7 @@ describe("testflight testers import and export", () => {
         file,
         "--group",
         "G1",
+        "--dry-run",
       ],
       client,
     );
@@ -662,6 +674,7 @@ describe("testflight testers import and export", () => {
         file,
         "--group",
         "G1",
+        "--dry-run",
       ],
       client,
     );
@@ -749,14 +762,14 @@ const buildDocument = (attributes: Record<string, unknown> = {}) => ({
 });
 
 describe("testflight notify", () => {
-  it("posts a build beta notification with --yes", async () => {
+  it("posts a build beta notification", async () => {
     const { client, post } = mockClient({
       "/v1/builds/B1": () => buildDocument({ expired: false }),
     });
-    const dry = await run(["testflight", "notify", "B1"], client);
+    const dry = await run(["testflight", "notify", "B1", "--dry-run"], client);
     expect(dry.json()).toMatchObject({ dryRun: true, build: { id: "B1" } });
     expect(post).not.toHaveBeenCalled();
-    await run(["testflight", "notify", "B1", "--yes"], client);
+    await run(["testflight", "notify", "B1"], client);
     expect(post).toHaveBeenCalledWith("/v1/buildBetaNotifications", {
       data: {
         type: "buildBetaNotifications",
@@ -769,7 +782,10 @@ describe("testflight notify", () => {
     const { client } = mockClient({
       "/v1/builds/B1": () => buildDocument({ expired: true }),
     });
-    const result = await run(["testflight", "notify", "B1"], client);
+    const result = await run(
+      ["testflight", "notify", "B1", "--dry-run"],
+      client,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("expired");
   });
@@ -802,7 +818,10 @@ describe("builds expire, latest and dsyms", () => {
 
   it("--keep lists the builds it would expire, then expires them", async () => {
     const { client, get, patch } = mockClient({ "/v1/builds": unexpired });
-    const dry = await run(["builds", "expire", "123", "--keep", "1"], client);
+    const dry = await run(
+      ["builds", "expire", "123", "--keep", "1", "--dry-run"],
+      client,
+    );
     expect(get).toHaveBeenCalledWith(
       "/v1/builds",
       expect.objectContaining({
@@ -817,10 +836,7 @@ describe("builds expire, latest and dsyms", () => {
     ]);
     expect(patch).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
-    const done = await run(
-      ["builds", "expire", "123", "--keep", "1", "--yes"],
-      client,
-    );
+    const done = await run(["builds", "expire", "123", "--keep", "1"], client);
     expect(done.json()).toMatchObject({ count: 2, expired: ["B2", "B1"] });
     expect(patch).toHaveBeenCalledWith("/v1/builds/B1", {
       data: { type: "builds", id: "B1", attributes: { expired: true } },
@@ -844,7 +860,7 @@ describe("builds expire, latest and dsyms", () => {
       }),
     });
     const dry = await run(
-      ["builds", "expire", "123", "--older-than", "B2"],
+      ["builds", "expire", "123", "--older-than", "B2", "--dry-run"],
       client,
     );
     expect(dry.json().builds.map((b: { id: string }) => b.id)).toEqual(["B1"]);
@@ -873,7 +889,7 @@ describe("builds expire, latest and dsyms", () => {
       }),
     });
     const dry = await run(
-      ["builds", "expire", "123", "--older-than", "B1"],
+      ["builds", "expire", "123", "--older-than", "B1", "--dry-run"],
       client,
     );
     expect(dry.json().builds.map((b: { id: string }) => b.id)).toEqual(["B0"]);
@@ -883,7 +899,7 @@ describe("builds expire, latest and dsyms", () => {
     const { client, patch } = mockClient({ "/v1/builds": unexpired });
     patch.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("boom"));
     const result = await run(
-      ["builds", "expire", "123", "--keep", "0", "--yes"],
+      ["builds", "expire", "123", "--keep", "0"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -894,7 +910,7 @@ describe("builds expire, latest and dsyms", () => {
     const { client, patch } = mockClient({
       "/v1/builds/B1": () => buildDocument({ expired: false }),
     });
-    await run(["builds", "expire", "B1", "--yes"], client);
+    await run(["builds", "expire", "B1"], client);
     expect(patch).toHaveBeenCalledWith("/v1/builds/B1", {
       data: { type: "builds", id: "B1", attributes: { expired: true } },
     });

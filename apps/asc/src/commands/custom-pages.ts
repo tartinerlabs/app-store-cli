@@ -217,12 +217,12 @@ export const createCustomPageInput = z.object({
   locale: localeSchema,
   promotionalText: promotionalTextSchema,
   deepLink: deepLinkSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Creates a custom product page with its first version and one locale.
- * Without `yes`, shows the page it would create and how many the app has.
+ * With `dryRun`, shows the page it would create and how many the app has.
  */
 export async function createCustomPage(
   client: AscClient,
@@ -234,7 +234,7 @@ export async function createCustomPage(
     promotionalText: input.promotionalText ?? null,
     deepLink: input.deepLink ?? null,
   };
-  if (!input.yes) {
+  if (input.dryRun) {
     const existing = await client.get<AscDocument<PageAttributes>>(
       `/v1/apps/${input.appId}/appCustomProductPages`,
       { "fields[appCustomProductPages]": ["name"], limit: 1 },
@@ -331,7 +331,7 @@ export const setCustomPageInput = z
     locale: localeSchema.optional(),
     promotionalText: promotionalTextSchema,
     deepLink: deepLinkSchema,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -345,7 +345,7 @@ export const setCustomPageInput = z
 
 /**
  * Sets a page version's deep link, a locale's promotional text, or both, on
- * a version being prepared or rejected. Without `yes`, shows the current and
+ * a version being prepared or rejected. With `dryRun`, shows the current and
  * new values.
  */
 export async function setCustomPage(
@@ -379,7 +379,7 @@ export async function setCustomPage(
   const changed = (["deepLink", "promotionalText"] as const).filter(
     (field) => update[field] !== undefined && current[field] !== update[field],
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -426,13 +426,13 @@ export const uploadCustomPageInput = z.object({
     .string({ error: "Give the folder to upload with --dir." })
     .trim()
     .min(1, "Give the folder to upload with --dir."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Uploads a folder of screenshots and app previews to a page version, the
- * same way `screenshots upload` does for an App Store version. Without
- * `yes`, shows where each file would go.
+ * same way `screenshots upload` does for an App Store version. With
+ * `dryRun`, shows where each file would go.
  */
 export async function uploadCustomPageScreenshots(
   client: AscClient,
@@ -454,7 +454,7 @@ export async function uploadCustomPageScreenshots(
     })),
   } as const;
   const { files, skipped } = await planUpload(client, input.dir, target);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "upload",
@@ -476,7 +476,7 @@ export async function uploadCustomPageScreenshots(
 export const submitCustomPageInput = z.object({
   versionId: pageVersionIdSchema,
   platform: z.enum(PLATFORMS).default("IOS"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** An item that goes for review: its review submission item relationship and resource. */
@@ -656,8 +656,8 @@ export async function submitForReview(
 
 /**
  * Submits a page version for App Review on its own: it goes into a new
- * review submission, or one being prepared that holds nothing else. Without
- * `yes`, shows the version and the submission it would use.
+ * review submission, or one being prepared that holds nothing else. With
+ * `dryRun`, shows the version and the submission it would use.
  */
 export async function submitCustomPage(
   client: AscClient,
@@ -676,7 +676,7 @@ export async function submitCustomPage(
     id: input.versionId,
   } as const;
   const draft = await reviewDraft(client, appId, input.platform, item);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "submit",

@@ -97,9 +97,9 @@ describe("users invite", () => {
     "111,222",
   ];
 
-  it("should print the invitation without --yes", async () => {
+  it("should print the invitation with --dry-run", async () => {
     const asc = mockClient();
-    const result = await runCli(args, asc);
+    const result = await runCli([...args, "--dry-run"], asc);
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       dryRun: true,
@@ -112,7 +112,7 @@ describe("users invite", () => {
     expect(asc.post).not.toHaveBeenCalled();
   });
 
-  it("should send the invitation with --yes", async () => {
+  it("should send the invitation", async () => {
     const asc = mockClient({
       post: vi.fn(async () => ({
         data: {
@@ -122,7 +122,7 @@ describe("users invite", () => {
         },
       })) as AscClient["post"],
     });
-    const result = await runCli([...args, "--yes"], asc);
+    const result = await runCli(args, asc);
     expect(result.exitCode).toBe(0);
     expect(asc.post).toHaveBeenCalledWith("/v1/userInvitations", {
       data: {
@@ -161,6 +161,7 @@ describe("users invite", () => {
         "B",
         "--role",
         "ACCOUNT_HOLDER",
+        "--dry-run",
       ],
       mockClient(),
     );
@@ -175,6 +176,7 @@ describe("users invite", () => {
         "B",
         "--role",
         "ADMIN",
+        "--dry-run",
       ],
       mockClient(),
     );
@@ -183,13 +185,22 @@ describe("users invite", () => {
 });
 
 describe("users set", () => {
-  it("should show the change without --yes and patch roles and apps with --yes", async () => {
+  it("should show the change with --dry-run and patch roles and apps without it", async () => {
     const asc = mockClient({
       get: vi.fn(async () => ({ data: user, included })) as AscClient["get"],
       patch: vi.fn(async () => ({ data: user })) as AscClient["patch"],
     });
     const dry = await runCli(
-      ["users", "set", "U1", "--role", "APP_MANAGER", "--app", "222"],
+      [
+        "users",
+        "set",
+        "U1",
+        "--role",
+        "APP_MANAGER",
+        "--app",
+        "222",
+        "--dry-run",
+      ],
       asc,
     );
     expect(JSON.parse(dry.stdout)).toMatchObject({
@@ -204,7 +215,7 @@ describe("users set", () => {
     expect(asc.patch).not.toHaveBeenCalled();
 
     await runCli(
-      ["users", "set", "U1", "--role", "APP_MANAGER", "--app", "222", "--yes"],
+      ["users", "set", "U1", "--role", "APP_MANAGER", "--app", "222"],
       asc,
     );
     expect(asc.patch).toHaveBeenCalledWith("/v1/users/U1", {
@@ -223,7 +234,7 @@ describe("users set", () => {
       patch: vi.fn(async () => ({ data: user })) as AscClient["patch"],
     });
     await runCli(
-      ["users", "set", "U1", "--all-apps", "--no-provisioning", "--yes"],
+      ["users", "set", "U1", "--all-apps", "--no-provisioning"],
       asc,
     );
     expect(vi.mocked(asc.patch).mock.calls[0]?.[1]).toEqual({
@@ -236,7 +247,10 @@ describe("users set", () => {
   });
 
   it("should refuse nothing to change and the Account Holder", async () => {
-    const none = await runCli(["users", "set", "U1"], mockClient());
+    const none = await runCli(
+      ["users", "set", "U1", "--dry-run"],
+      mockClient(),
+    );
     expect(none.stderr).toContain("Give what to change");
     const holder = mockClient({
       get: vi.fn(async () => ({
@@ -246,26 +260,23 @@ describe("users set", () => {
         },
       })) as AscClient["get"],
     });
-    const result = await runCli(
-      ["users", "set", "U1", "--all-apps", "--yes"],
-      holder,
-    );
+    const result = await runCli(["users", "set", "U1", "--all-apps"], holder);
     expect(result.stderr).toContain("Account Holder");
     expect(holder.patch).not.toHaveBeenCalled();
   });
 });
 
 describe("users remove", () => {
-  it("should say it cannot be undone without --yes and delete with --yes", async () => {
+  it("should say it cannot be undone with --dry-run and delete without it", async () => {
     const asc = mockClient({
       get: vi.fn(async () => ({ data: user, included })) as AscClient["get"],
       delete: vi.fn(async () => {}) as AscClient["delete"],
     });
-    const dry = await runCli(["users", "remove", "U1"], asc);
+    const dry = await runCli(["users", "remove", "U1", "--dry-run"], asc);
     expect(JSON.parse(dry.stdout).note).toContain("cannot be undone");
     expect(dry.stdout).not.toContain("pat@example.com");
     expect(asc.delete).not.toHaveBeenCalled();
-    await runCli(["users", "remove", "U1", "--yes"], asc);
+    await runCli(["users", "remove", "U1"], asc);
     expect(asc.delete).toHaveBeenCalledWith("/v1/users/U1");
   });
 });
@@ -299,14 +310,14 @@ describe("users invitations", () => {
     expect(result.stdout).not.toContain("sam@example.com");
   });
 
-  it("should cancel an invitation only with --yes", async () => {
+  it("should cancel an invitation only without --dry-run", async () => {
     const asc = mockClient({
       get: vi.fn(async () => ({ data: invitation })) as AscClient["get"],
       delete: vi.fn(async () => {}) as AscClient["delete"],
     });
-    await runCli(["users", "invitations", "cancel", "INV1"], asc);
+    await runCli(["users", "invitations", "cancel", "INV1", "--dry-run"], asc);
     expect(asc.delete).not.toHaveBeenCalled();
-    await runCli(["users", "invitations", "cancel", "INV1", "--yes"], asc);
+    await runCli(["users", "invitations", "cancel", "INV1"], asc);
     expect(asc.delete).toHaveBeenCalledWith("/v1/userInvitations/INV1");
   });
 });

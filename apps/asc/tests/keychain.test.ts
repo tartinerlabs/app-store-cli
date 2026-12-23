@@ -95,13 +95,14 @@ describe("signing install", () => {
       keychain,
       "--profile",
       profile,
+      "--dry-run",
     ]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain("macOS");
   });
 
-  it("should check the files and run nothing without --yes", async () => {
+  it("should check the files and run nothing with --dry-run", async () => {
     const f = await files();
     const result = await run([
       "signing",
@@ -117,6 +118,7 @@ describe("signing install", () => {
       f.profile,
       "--profiles-dir",
       join(f.dir, "profiles"),
+      "--dry-run",
     ]);
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -150,7 +152,6 @@ describe("signing install", () => {
       f.profile,
       "--profiles-dir",
       profiles,
-      "--yes",
     ]);
     expect(result.exitCode).toBe(0);
     expect(security.mock.calls.map(([args]) => args)).toEqual([
@@ -223,7 +224,6 @@ describe("signing install", () => {
       f.cert,
       "--key",
       f.key,
-      "--yes",
     ]);
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout).steps).toContain(
@@ -249,7 +249,6 @@ describe("signing install", () => {
       f.cert,
       "--key",
       f.key,
-      "--yes",
     ]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[unavailable]");
@@ -268,6 +267,7 @@ describe("signing install", () => {
       f.cert,
       "--key",
       f.key,
+      "--dry-run",
     ]);
     expect(missing.stderr).toContain("add --create-keychain");
     vi.stubEnv("ASC_KEYCHAIN_PASSWORD", "");
@@ -281,6 +281,7 @@ describe("signing install", () => {
       f.cert,
       "--key",
       f.key,
+      "--dry-run",
     ]);
     expect(noPassword.exitCode).toBe(1);
     expect(noPassword.stderr).toContain("ASC_KEYCHAIN_PASSWORD");
@@ -295,6 +296,7 @@ describe("signing install", () => {
       f.keychain,
       "--profile",
       f.cert,
+      "--dry-run",
     ]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("not a provisioning profile");
@@ -310,7 +312,13 @@ describe("signing uninstall", () => {
         ? `"/Users/me/Library/Keychains/login.keychain-db"\n"${f.keychain}"\n`
         : "",
     );
-    const dry = await run(["signing", "uninstall", "--keychain", f.keychain]);
+    const dry = await run([
+      "signing",
+      "uninstall",
+      "--keychain",
+      f.keychain,
+      "--dry-run",
+    ]);
     expect(JSON.parse(dry.stdout)).toMatchObject({
       dryRun: true,
       inSearchList: true,
@@ -322,7 +330,6 @@ describe("signing uninstall", () => {
       "uninstall",
       "--keychain",
       f.keychain,
-      "--yes",
     ]);
     expect(result.exitCode).toBe(0);
     expect(security).toHaveBeenCalledWith([
@@ -341,7 +348,6 @@ describe("signing uninstall", () => {
       "uninstall",
       "--keychain",
       "/Users/me/Library/Keychains/login.keychain-db",
-      "--yes",
     ]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("never deletes the login keychain");

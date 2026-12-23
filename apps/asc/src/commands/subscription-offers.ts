@@ -237,7 +237,7 @@ export const createIntroOfferInput = z.object({
   territories: territoryList,
   startDate: dateSchema.optional(),
   endDate: dateSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -267,7 +267,7 @@ export async function createIntroOffer(
     attributes,
     prices: showPrices(prices),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const created: string[] = [];
   try {
     for (const price of prices) {
@@ -304,7 +304,7 @@ export const endIntroOfferInput = z.object({
   subscriptionId,
   territories: territoryList,
   endDate: dateSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -332,7 +332,7 @@ export async function endIntroOffers(
     endDate: input.endDate ?? null,
     offers,
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const done: string[] = [];
   try {
     for (const offer of offers) {
@@ -376,7 +376,7 @@ export const createPromoOfferInput = z.object({
       "The offer identifier uses letters, digits, periods, hyphens and underscores.",
     ),
   ...offerTerms,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates a promotional offer, which the app presents to existing or lapsed subscribers with a signature. */
@@ -397,7 +397,7 @@ export async function createPromoOffer(
     attributes,
     prices: showPrices(prices),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const type = "subscriptionPromotionalOfferPrices";
   const { data } = await client.post<{ data: AscResource }>(
     "/v1/subscriptionPromotionalOffers",
@@ -421,7 +421,7 @@ export const setPromoOfferInput = z.object({
   baseTerritory: territorySchema,
   price: priceSchema,
   override: overridesSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Replaces a paid promotional offer's prices; its other terms cannot change. */
@@ -447,7 +447,7 @@ export async function setPromoOffer(
     offer: data.attributes ?? {},
     prices: showPrices(prices),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const type = "subscriptionPromotionalOfferPrices";
   await client.patch(path, {
     data: {
@@ -462,7 +462,7 @@ export async function setPromoOffer(
 
 export const deleteOfferInput = z.object({
   offerId: idSchema("subscriptions offers"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Deletes a promotional offer; apps can no longer redeem it. */
@@ -473,7 +473,7 @@ export async function deletePromoOffer(
   const path = `/v1/subscriptionPromotionalOffers/${input.offerId}`;
   const { data } = await client.get<{ data: AscResource }>(path);
   const plan = { offerId: input.offerId, offer: data.attributes ?? {} };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   await client.delete(path);
   return { dryRun: false, ...plan };
 }
@@ -492,7 +492,7 @@ export const createOfferCodeInput = z.object({
     .default("STACK_WITH_INTRO_OFFERS"),
   autoRenew: z.boolean().optional(),
   ...offerTerms,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates an offer code; generate one-time codes or add custom codes to it afterwards. */
@@ -515,7 +515,7 @@ export async function createOfferCode(
     attributes,
     prices: showPrices(prices),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const type = "subscriptionOfferCodePrices";
   const { data } = await client.post<{ data: AscResource }>(
     "/v1/subscriptionOfferCodes",
@@ -586,7 +586,7 @@ export const generateCodesInput = z.object({
   expires: dateSchema,
   environment: z.enum(["PRODUCTION", "SANDBOX"]).default("PRODUCTION"),
   out: outSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -611,19 +611,17 @@ export async function generateCodes(
     environment: input.environment,
     out: input.out,
   };
-  if (!input.yes) {
-    // Say now, rather than after Apple has made the codes, that the file is taken.
-    const exists = await stat(input.out).then(
-      () => true,
-      () => false,
+  // Say now, rather than after Apple has made the codes, that the file is taken.
+  const exists = await stat(input.out).then(
+    () => true,
+    () => false,
+  );
+  if (exists) {
+    throw new InvalidInputError(
+      `${input.out} already exists; name a new file with --out.`,
     );
-    if (exists) {
-      throw new InvalidInputError(
-        `${input.out} already exists; name a new file with --out.`,
-      );
-    }
-    return { dryRun: true, ...plan };
   }
+  if (input.dryRun) return { dryRun: true, ...plan };
   const batch = await client.post<{ data: AscResource }>(
     "/v1/subscriptionOfferCodeOneTimeUseCodes",
     {
@@ -677,7 +675,7 @@ export const customCodeInput = z.object({
     .min(1)
     .max(1_000_000),
   expires: dateSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Adds a custom code, such as SUMMER, that customers can redeem up to `count` times. */
@@ -691,7 +689,7 @@ export async function createCustomCode(
     numberOfCodes: input.count,
     expirationDate: input.expires ?? null,
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const { data } = await client.post<{ data: AscResource }>(
     "/v1/subscriptionOfferCodeCustomCodes",
     {
@@ -713,7 +711,7 @@ export async function createCustomCode(
 
 export const deactivateCodeInput = z.object({
   offerCodeId,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Ends an offer code: none of its codes can be redeemed any more. Apple cannot turn it back on. */
@@ -728,8 +726,8 @@ export async function deactivateOfferCode(
     name: data.attributes?.name ?? null,
     active: data.attributes?.active ?? null,
   };
-  if (!input.yes || plan.active === false) {
-    return { dryRun: !input.yes, ...plan };
+  if (input.dryRun || plan.active === false) {
+    return { dryRun: input.dryRun, ...plan };
   }
   await client.patch(path, {
     data: {
@@ -797,7 +795,7 @@ export const createWinBackInput = z.object({
     ),
   ...offerTerms,
   ...winBackRules,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -833,7 +831,7 @@ export async function createWinBack(
     attributes,
     prices: showPrices(prices),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const type = "winBackOfferPrices";
   const { data } = await client.post<{ data: AscResource }>(
     "/v1/winBackOffers",
@@ -855,7 +853,7 @@ export async function createWinBack(
 export const setWinBackInput = z.object({
   offerId: idSchema("subscriptions offers"),
   ...winBackRules,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Changes a win-back offer's eligibility, dates, priority or promotion; its price and terms cannot change. */
@@ -874,7 +872,7 @@ export async function setWinBack(
     current: data.attributes ?? {},
     changes,
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   await client.patch(path, {
     data: { type: "winBackOffers", id: input.offerId, attributes: changes },
   });
@@ -889,7 +887,7 @@ export async function deleteWinBack(
   const path = `/v1/winBackOffers/${input.offerId}`;
   const { data } = await client.get<{ data: AscResource }>(path);
   const plan = { offerId: input.offerId, offer: data.attributes ?? {} };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   await client.delete(path);
   return { dryRun: false, ...plan };
 }

@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe("bundle-ids create", () => {
-  it("should check the identifier and change nothing without --yes", async () => {
+  it("should check the identifier and change nothing with --dry-run", async () => {
     const client = mockClient({
       get: get(() => ({
         data: [
@@ -83,6 +83,7 @@ describe("bundle-ids create", () => {
         "Example",
         "--platform",
         "IOS",
+        "--dry-run",
       ],
       client,
     );
@@ -95,7 +96,7 @@ describe("bundle-ids create", () => {
     expect(result.stderr).toContain("Dry run");
   });
 
-  it("should register it with --yes", async () => {
+  it("should register it", async () => {
     const post = vi.fn(() =>
       Promise.resolve({
         data: {
@@ -124,7 +125,6 @@ describe("bundle-ids create", () => {
         "Example",
         "--platform",
         "IOS",
-        "--yes",
       ],
       client,
     );
@@ -167,7 +167,6 @@ describe("bundle-ids create", () => {
         "Example",
         "--platform",
         "IOS",
-        "--yes",
       ],
       client,
     );
@@ -192,6 +191,7 @@ describe("bundle-ids create", () => {
         "Example",
         "--platform",
         "IOS",
+        "--dry-run",
       ],
       client,
     );
@@ -250,7 +250,6 @@ describe("bundle-ids enable", () => {
         "ICLOUD",
         "--setting",
         "ICLOUD_VERSION=XCODE_6",
-        "--yes",
       ],
       client,
     );
@@ -276,7 +275,14 @@ describe("bundle-ids enable", () => {
   it("should refuse a capability that is already on", async () => {
     const client = mockClient({ get: get(() => capabilities) });
     const result = await run(
-      ["bundle-ids", "enable", "B1", "--capability", "PUSH_NOTIFICATIONS"],
+      [
+        "bundle-ids",
+        "enable",
+        "B1",
+        "--capability",
+        "PUSH_NOTIFICATIONS",
+        "--dry-run",
+      ],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -293,6 +299,7 @@ describe("bundle-ids enable", () => {
         "ICLOUD",
         "--setting",
         "XCODE_6",
+        "--dry-run",
       ],
       mockClient(),
     );
@@ -302,21 +309,14 @@ describe("bundle-ids enable", () => {
 });
 
 describe("bundle-ids disable", () => {
-  it("should delete the capability with --yes", async () => {
+  it("should delete the capability", async () => {
     const del = vi.fn(() => Promise.resolve(undefined));
     const client = mockClient({
       get: get(() => capabilities),
       delete: del as unknown as AscClient["delete"],
     });
     const result = await run(
-      [
-        "bundle-ids",
-        "disable",
-        "B1",
-        "--capability",
-        "PUSH_NOTIFICATIONS",
-        "--yes",
-      ],
+      ["bundle-ids", "disable", "B1", "--capability", "PUSH_NOTIFICATIONS"],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -326,7 +326,7 @@ describe("bundle-ids disable", () => {
   it("should say when the capability is not on", async () => {
     const client = mockClient({ get: get(() => capabilities) });
     const result = await run(
-      ["bundle-ids", "disable", "B1", "--capability", "ICLOUD"],
+      ["bundle-ids", "disable", "B1", "--capability", "ICLOUD", "--dry-run"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -352,10 +352,18 @@ describe("devices register", () => {
     ],
   };
 
-  it("should warn about the device limit and change nothing without --yes", async () => {
+  it("should warn about the device limit and change nothing with --dry-run", async () => {
     const client = mockClient({ get: get(() => existing) });
     const result = await run(
-      ["devices", "register", "--name", "Test phone", "--udid", UDID_A],
+      [
+        "devices",
+        "register",
+        "--name",
+        "Test phone",
+        "--udid",
+        UDID_A,
+        "--dry-run",
+      ],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -390,10 +398,7 @@ describe("devices register", () => {
       get: get(() => existing),
       post: post as unknown as AscClient["post"],
     });
-    const result = await run(
-      ["devices", "register", "--file", file, "--yes"],
-      client,
-    );
+    const result = await run(["devices", "register", "--file", file], client);
     expect(result.exitCode).toBe(0);
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith("/v1/devices", {
@@ -426,16 +431,16 @@ describe("devices register", () => {
       get: get(() => ({ data: [] })),
       post: post as unknown as AscClient["post"],
     });
-    const result = await run(
-      ["devices", "register", "--file", file, "--yes"],
-      client,
-    );
+    const result = await run(["devices", "register", "--file", file], client);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(`Registered 1 of 2 devices (${UDID_A})`);
   });
 
   it("should need --name and --udid or --file", async () => {
-    const result = await run(["devices", "register"], mockClient());
+    const result = await run(
+      ["devices", "register", "--dry-run"],
+      mockClient(),
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("--name and --udid");
   });

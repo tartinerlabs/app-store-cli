@@ -305,13 +305,13 @@ export const createEventInput = z.object({
   publishStart: dateTimeSchema,
   eventStart: dateTimeSchema,
   eventEnd: dateTimeSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Creates an event in its primary locale, with one schedule when any of the
  * territories and dates are given, and that locale's name and descriptions
- * when given. Without `yes`, shows the event and how many the app has.
+ * when given. With `dryRun`, shows the event and how many the app has.
  */
 export async function createEvent(
   client: AscClient,
@@ -347,7 +347,7 @@ export async function createEvent(
     longDescription: input.longDescription,
   };
   const localized = TEXT_FIELDS.some((field) => text[field] !== undefined);
-  if (!input.yes) {
+  if (input.dryRun) {
     const existing = await client.get<AscDocument<EventAttributes>>(
       `/v1/apps/${input.appId}/appEvents`,
       { "fields[appEvents]": ["eventState"], limit: 1 },
@@ -447,7 +447,7 @@ export const setEventInput = z
     name: textSchema,
     shortDescription: textSchema,
     longDescription: textSchema,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => TEXT_FIELDS.some((field) => input[field] !== undefined), {
     message: "Give --name, --short-description, --long-description or more.",
@@ -455,7 +455,7 @@ export const setEventInput = z
 
 /**
  * Sets one locale's event name and descriptions on an event being prepared
- * or rejected, adding the locale when the event has none. Without `yes`,
+ * or rejected, adding the locale when the event has none. With `dryRun`,
  * shows the current and new values.
  */
 export async function setEvent(
@@ -476,7 +476,7 @@ export async function setEvent(
       update[field] !== undefined &&
       (!localization || localization[field] !== update[field]),
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -520,14 +520,14 @@ export const uploadEventInput = z.object({
     .string({ error: "Give the folder to upload with --dir." })
     .trim()
     .min(1, "Give the folder to upload with --dir."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Uploads a folder of event card and details page images and videos to an
  * event, through the same asset library upload as `screenshots upload`: one
  * subfolder per locale, each file naming EVENT_CARD_ASSET or
- * EVENT_DETAILS_PAGE_ASSET. Without `yes`, shows where each file would go.
+ * EVENT_DETAILS_PAGE_ASSET. With `dryRun`, shows where each file would go.
  */
 export async function uploadEventMedia(
   client: AscClient,
@@ -545,7 +545,7 @@ export async function uploadEventMedia(
     placementTypes: EVENT_PLACEMENT_TYPES,
   } as const;
   const { files, skipped } = await planUpload(client, input.dir, target);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "upload",
@@ -567,12 +567,12 @@ export const submitEventInput = z.object({
   appId: appIdSchema,
   eventId: eventIdSchema,
   platform: z.enum(PLATFORMS).default("IOS"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Submits an event for App Review on its own: it goes into a new review
- * submission, or one being prepared that holds nothing else. Without `yes`,
+ * submission, or one being prepared that holds nothing else. With `dryRun`,
  * shows the event, the submission it would use and how many of the app's
  * events are past review.
  */
@@ -592,7 +592,7 @@ export async function submitEvent(
     id: input.eventId,
   } as const;
   const draft = await reviewDraft(client, input.appId, input.platform, item);
-  if (!input.yes) {
+  if (input.dryRun) {
     const live = await client.get<AscDocument<EventAttributes>>(
       `/v1/apps/${input.appId}/appEvents`,
       {

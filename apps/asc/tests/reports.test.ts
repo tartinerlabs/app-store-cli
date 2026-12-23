@@ -500,10 +500,13 @@ describe("analytics", () => {
     });
   });
 
-  it("should only describe the request it would create without --yes", async () => {
+  it("should only describe the request it would create with --dry-run", async () => {
     const get = vi.fn(() => Promise.resolve(NO_REQUESTS));
     const { provider, client } = mockClient({ get: get as AscClient["get"] });
-    const result = await run(["analytics", "request", "123"], provider);
+    const result = await run(
+      ["analytics", "request", "123", "--dry-run"],
+      provider,
+    );
 
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
@@ -515,7 +518,7 @@ describe("analytics", () => {
     expect(result.stderr).toContain("Dry run");
   });
 
-  it("should create a one-time request with --yes", async () => {
+  it("should create a one-time request", async () => {
     const get = vi.fn(() => Promise.resolve(NO_REQUESTS));
     const post = vi.fn(() =>
       Promise.resolve({
@@ -531,7 +534,7 @@ describe("analytics", () => {
       post: post as AscClient["post"],
     });
     const result = await run(
-      ["analytics", "request", "123", "--one-time", "--yes"],
+      ["analytics", "request", "123", "--one-time"],
       provider,
     );
 
@@ -553,10 +556,7 @@ describe("analytics", () => {
   it("should reuse an active request instead of creating another", async () => {
     const get = vi.fn(() => Promise.resolve(REQUESTS));
     const { provider, client } = mockClient({ get: get as AscClient["get"] });
-    const result = await run(
-      ["analytics", "request", "123", "--yes"],
-      provider,
-    );
+    const result = await run(["analytics", "request", "123"], provider);
 
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
@@ -617,7 +617,7 @@ describe("analytics", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[not_found]");
-    expect(result.stderr).toContain("asc analytics request <app-id> --yes");
+    expect(result.stderr).toContain("`asc analytics request <app-id>`");
   });
 
   it("should list instances by granularity and processing date", async () => {

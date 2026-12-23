@@ -176,7 +176,7 @@ describe("alt-distribution keys", () => {
     expect(again.stderr).toContain("already exists");
   });
 
-  it("should plan a key without --yes and create it with --yes", async () => {
+  it("should plan a key with --dry-run, then create it", async () => {
     const dir = await workdir();
     const file = join(dir, "public.pem");
     await writeFile(file, `${PUBLIC_KEY}\n`);
@@ -189,7 +189,15 @@ describe("alt-distribution keys", () => {
     const client = mockClient({ get, post });
 
     const dry = await run(
-      ["keys", "create", "--public-key-file", file, "--app", "123"],
+      [
+        "keys",
+        "create",
+        "--public-key-file",
+        file,
+        "--app",
+        "123",
+        "--dry-run",
+      ],
       client,
     );
     expect(dry.exitCode).toBe(0);
@@ -199,7 +207,7 @@ describe("alt-distribution keys", () => {
 
     vi.mocked(console.log).mockClear();
     const real = await run(
-      ["keys", "create", "--public-key-file", file, "--app", "123", "--yes"],
+      ["keys", "create", "--public-key-file", file, "--app", "123"],
       client,
     );
     expect(real.exitCode).toBe(0);
@@ -223,7 +231,7 @@ describe("alt-distribution keys", () => {
       }),
     });
     const result = await run(
-      ["keys", "create", "--public-key-file", file, "--app", "123", "--yes"],
+      ["keys", "create", "--public-key-file", file, "--app", "123"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -231,15 +239,15 @@ describe("alt-distribution keys", () => {
     expect(client.post).not.toHaveBeenCalled();
   });
 
-  it("should delete a key only with --yes", async () => {
+  it("should delete a key only without --dry-run", async () => {
     const del = vi.fn(() => Promise.resolve()) as AscClient["delete"];
     const client = mockClient({
       get: getByPath({ "/v1/alternativeDistributionKeys/KEY1": { data: key } }),
       delete: del,
     });
-    await run(["keys", "delete", "KEY1"], client);
+    await run(["keys", "delete", "KEY1", "--dry-run"], client);
     expect(del).not.toHaveBeenCalled();
-    const result = await run(["keys", "delete", "KEY1", "--yes"], client);
+    const result = await run(["keys", "delete", "KEY1"], client);
     expect(result.exitCode).toBe(0);
     expect(del).toHaveBeenCalledWith("/v1/alternativeDistributionKeys/KEY1");
   });
@@ -316,10 +324,10 @@ describe("alt-distribution packages", () => {
       }),
       post,
     });
-    const dry = await run(["package", "request", "V1"], client);
+    const dry = await run(["package", "request", "V1", "--dry-run"], client);
     expect(dry.exitCode).toBe(0);
     expect(post).not.toHaveBeenCalled();
-    const real = await run(["package", "request", "V1", "--yes"], client);
+    const real = await run(["package", "request", "V1"], client);
     expect(real.exitCode).toBe(0);
     expect(post).toHaveBeenCalledWith("/v1/alternativeDistributionPackages", {
       data: {
@@ -403,7 +411,6 @@ describe("alt-distribution marketplace", () => {
         "123",
         "--catalog-url",
         "https://example.com/catalog",
-        "--yes",
       ],
       client,
     );
@@ -432,21 +439,21 @@ describe("alt-distribution marketplace", () => {
       patch,
     });
     const bad = await run(
-      ["marketplace", "set", "123", "--catalog-url", "http://example.com"],
+      [
+        "marketplace",
+        "set",
+        "123",
+        "--catalog-url",
+        "http://example.com",
+        "--dry-run",
+      ],
       client,
     );
     expect(bad.exitCode).toBe(1);
     expect(bad.stderr).toContain("[invalid_input]");
 
     const result = await run(
-      [
-        "marketplace",
-        "set",
-        "123",
-        "--catalog-url",
-        "https://example.com/new",
-        "--yes",
-      ],
+      ["marketplace", "set", "123", "--catalog-url", "https://example.com/new"],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -483,10 +490,10 @@ describe("alt-distribution webhooks", () => {
       "--secret-file",
       secretFile,
     ];
-    const dry = await run(args, client);
+    const dry = await run([...args, "--dry-run"], client);
     expect(dry.exitCode).toBe(0);
     expect(post).not.toHaveBeenCalled();
-    const result = await run([...args, "--yes"], client);
+    const result = await run(args, client);
     expect(result.exitCode).toBe(0);
     expect(post).toHaveBeenCalledWith("/v1/marketplaceWebhooks", {
       data: {
@@ -504,7 +511,7 @@ describe("alt-distribution webhooks", () => {
     const client = mockClient({
       get: getByPath({ "/v1/marketplaceWebhooks": { data: [] } }),
     });
-    const result = await run(["webhooks", "delete", "WH9", "--yes"], client);
+    const result = await run(["webhooks", "delete", "WH9"], client);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[not_found]");
     expect(client.delete).not.toHaveBeenCalled();

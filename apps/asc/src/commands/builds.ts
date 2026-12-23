@@ -232,7 +232,7 @@ export const complianceInput = z.object({
   usesNonExemptEncryption: z.boolean({
     error: "Give --no-encryption or --encryption.",
   }),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 interface BuildDocument {
@@ -242,7 +242,7 @@ interface BuildDocument {
 
 /**
  * Answers a build's export compliance question: whether it uses non-exempt
- * encryption. Without `yes`, only shows the build and what would change.
+ * encryption. With `dryRun`, only shows the build and what would change.
  */
 export async function setBuildCompliance(
   client: AscClient,
@@ -255,7 +255,7 @@ export async function setBuildCompliance(
   const build = shapeBuild(document, document.data);
   const changes =
     build.usesNonExemptEncryption !== input.usesNonExemptEncryption;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "compliance",
@@ -284,12 +284,12 @@ export async function setBuildCompliance(
 
 export const expireInput = z.object({
   buildId: buildIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Expires a build so testers can no longer install it from TestFlight. This
- * cannot be undone. Without `yes`, only shows the build and whether it is
+ * cannot be undone. With `dryRun`, only shows the build and whether it is
  * already expired.
  */
 export async function expireBuild(
@@ -302,7 +302,7 @@ export async function expireBuild(
   );
   const build = shapeBuild(document, document.data);
   const changes = build.expired !== true;
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "expire", build, changes };
   }
   if (changes) {
@@ -345,7 +345,7 @@ export const expireBuildsInput = z
     olderThan: buildIdSchema.optional(),
     keep: z.coerce.number().int().min(0).max(1000).optional(),
     platform: platformSchema,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) => (input.olderThan === undefined) !== (input.keep === undefined),
@@ -355,7 +355,7 @@ export const expireBuildsInput = z
 /**
  * Expires many of an app's unexpired builds at once: every one uploaded
  * before --older-than's build, or all but the --keep newest. This cannot be
- * undone. Without `yes`, lists every build it would expire.
+ * undone. With `dryRun`, lists every build it would expire.
  */
 export async function expireBuilds(
   client: AscClient,
@@ -395,7 +395,7 @@ export async function expireBuilds(
           (input.platform !== undefined || build.platform === cutoff.platform),
       )
     : unexpired.slice(input.keep);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "expire-builds",

@@ -190,10 +190,10 @@ describe("builds upload", () => {
     "42",
   ];
 
-  it("should show what would be uploaded without --yes", async () => {
+  it("should show what would be uploaded with --dry-run", async () => {
     const { client, provider } = uploadClient();
     const file = await binary();
-    const result = await run(args(file), provider);
+    const result = await run([...args(file), "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("Dry run");
     expect(client.post).not.toHaveBeenCalled();
@@ -209,10 +209,10 @@ describe("builds upload", () => {
     });
   });
 
-  it("should create the upload, send the parts and commit the checksum with --yes", async () => {
+  it("should create the upload, send the parts and commit the checksum", async () => {
     const { client, provider } = uploadClient();
     const file = await binary();
-    const result = await run([...args(file), "--yes"], provider);
+    const result = await run(args(file), provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/buildUploads", {
       data: {
@@ -275,7 +275,7 @@ describe("builds upload", () => {
   it("should wait for the build with --wait and exit 1 when it is invalid", async () => {
     const { provider } = uploadClient({ processingState: "INVALID" });
     const file = await binary();
-    const result = await run([...args(file), "--yes", "--wait"], provider, {
+    const result = await run([...args(file), "--wait"], provider, {
       sleep: async () => {},
       now: () => 0,
     });
@@ -318,11 +318,10 @@ describe("builds upload", () => {
         links: { self: "x" },
       };
     }) as AscClient["get"]);
-    const result = await run(
-      [...args(await binary()), "--yes", "--wait"],
-      provider,
-      { sleep: async () => {}, now: () => 0 },
-    );
+    const result = await run([...args(await binary()), "--wait"], provider, {
+      sleep: async () => {},
+      now: () => 0,
+    });
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout).build).toMatchObject({
       id: "B1",
@@ -333,7 +332,7 @@ describe("builds upload", () => {
 
   it("should refuse a build number the version already has", async () => {
     const { client, provider } = uploadClient({ existing: true });
-    const result = await run([...args(await binary()), "--yes"], provider);
+    const result = await run([...args(await binary())], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain("already has build 42");
@@ -349,7 +348,7 @@ describe("builds upload", () => {
     for (const [name, extra, message] of cases) {
       const { client, provider } = uploadClient();
       const result = await run(
-        [...args(await binary(name)), ...extra, "--yes"],
+        [...args(await binary(name)), ...extra],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -361,7 +360,7 @@ describe("builds upload", () => {
   it("should name the build upload when sending a part fails", async () => {
     const { client, provider } = uploadClient();
     vi.mocked(client.upload).mockRejectedValueOnce(new TypeError("boom"));
-    const result = await run([...args(await binary()), "--yes"], provider);
+    const result = await run([...args(await binary())], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("U1");
     expect(client.patch).not.toHaveBeenCalled();

@@ -1024,10 +1024,10 @@ describe("reviews reply and delete-reply", () => {
     return { client, provider: vi.fn<AscClientProvider>(() => client) };
   }
 
-  it("should only show the reply without --yes", async () => {
+  it("should only show the reply with --dry-run", async () => {
     const { client, provider } = writable();
     const result = await run(
-      ["reviews", "reply", "R1", "--body", "Fixed in 1.2"],
+      ["reviews", "reply", "R1", "--body", "Fixed in 1.2", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1046,10 +1046,10 @@ describe("reviews reply and delete-reply", () => {
     expect(result.stderr).toContain("Dry run: nothing was changed");
   });
 
-  it("should post the reply with --yes", async () => {
+  it("should post the reply", async () => {
     const { client, provider } = writable();
     const result = await run(
-      ["reviews", "reply", "R1", "--body", "Fixed in 1.2", "--yes"],
+      ["reviews", "reply", "R1", "--body", "Fixed in 1.2"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1080,7 +1080,7 @@ describe("reviews reply and delete-reply", () => {
   it("should say when a reply replaces the existing one", async () => {
     const dry = writable("OLD1");
     const preview = await run(
-      ["reviews", "reply", "R1", "--body", "New"],
+      ["reviews", "reply", "R1", "--body", "New", "--dry-run"],
       dry.provider,
     );
     const shown = JSON.parse(preview.stdout);
@@ -1090,7 +1090,7 @@ describe("reviews reply and delete-reply", () => {
     vi.mocked(console.log).mockClear();
     const real = writable("OLD1");
     const posted = await run(
-      ["reviews", "reply", "R1", "--body", "New", "--yes"],
+      ["reviews", "reply", "R1", "--body", "New"],
       real.provider,
     );
     expect(JSON.parse(posted.stdout).replaced).toBe(true);
@@ -1102,7 +1102,7 @@ describe("reviews reply and delete-reply", () => {
     await writeFile(file, "Thanks, fixed in 1.2\n");
     const { client, provider } = writable();
     const result = await run(
-      ["reviews", "reply", "R1", "--body-file", file, "--yes"],
+      ["reviews", "reply", "R1", "--body-file", file],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1123,7 +1123,10 @@ describe("reviews reply and delete-reply", () => {
     [["--body-file", "/no/such/file.txt"], "Could not read"],
   ])("should refuse %j before any request", async (extra, message) => {
     const { client, provider } = writable();
-    const result = await run(["reviews", "reply", "R1", ...extra], provider);
+    const result = await run(
+      ["reviews", "reply", "R1", ...extra, "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain(message);
@@ -1134,7 +1137,7 @@ describe("reviews reply and delete-reply", () => {
   it("should refuse a review id that is not one path segment", async () => {
     const { client, provider } = writable();
     const result = await run(
-      ["reviews", "reply", "../apps/1", "--body", "x", "--yes"],
+      ["reviews", "reply", "../apps/1", "--body", "x"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -1147,7 +1150,7 @@ describe("reviews reply and delete-reply", () => {
       Promise.reject(new AscApiError(403, undefined)),
     );
     const result = await run(
-      ["reviews", "reply", "R1", "--body", "x", "--yes"],
+      ["reviews", "reply", "R1", "--body", "x"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -1155,9 +1158,12 @@ describe("reviews reply and delete-reply", () => {
     expect(result.stderr).toContain("[permission]");
   });
 
-  it("should only show the response to delete without --yes", async () => {
+  it("should only show the response to delete with --dry-run", async () => {
     const { client, provider } = writable("OLD1");
-    const result = await run(["reviews", "delete-reply", "R1"], provider);
+    const result = await run(
+      ["reviews", "delete-reply", "R1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.delete).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -1168,12 +1174,9 @@ describe("reviews reply and delete-reply", () => {
     expect(result.stderr).toContain("Dry run");
   });
 
-  it("should delete the response by its own id with --yes", async () => {
+  it("should delete the response by its own id", async () => {
     const { client, provider } = writable("OLD1");
-    const result = await run(
-      ["reviews", "delete-reply", "R1", "--yes"],
-      provider,
-    );
+    const result = await run(["reviews", "delete-reply", "R1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.delete).toHaveBeenCalledWith(
       "/v1/customerReviewResponses/OLD1",
@@ -1188,10 +1191,7 @@ describe("reviews reply and delete-reply", () => {
 
   it("should fail as [not_found] when there is no response to delete", async () => {
     const { client, provider } = writable();
-    const result = await run(
-      ["reviews", "delete-reply", "R1", "--yes"],
-      provider,
-    );
+    const result = await run(["reviews", "delete-reply", "R1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[not_found]");
     expect(result.stderr).toContain("no developer response");
@@ -1251,10 +1251,10 @@ describe("builds compliance", () => {
     return { client, provider: vi.fn<AscClientProvider>(() => client) };
   }
 
-  it("should only show the build and its answer without --yes", async () => {
+  it("should only show the build and its answer with --dry-run", async () => {
     const { client, provider } = writable(null);
     const result = await run(
-      ["builds", "compliance", "B1", "--no-encryption"],
+      ["builds", "compliance", "B1", "--no-encryption", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1281,10 +1281,10 @@ describe("builds compliance", () => {
     expect(result.stderr).toContain("Dry run: nothing was changed");
   });
 
-  it("should set the answer with --yes", async () => {
+  it("should set the answer", async () => {
     const { client, provider } = writable(null);
     const result = await run(
-      ["builds", "compliance", "B1", "--no-encryption", "--yes"],
+      ["builds", "compliance", "B1", "--no-encryption"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1307,10 +1307,7 @@ describe("builds compliance", () => {
 
   it("should send true for --encryption", async () => {
     const { client, provider } = writable(false);
-    await run(
-      ["builds", "compliance", "B1", "--encryption", "--yes"],
-      provider,
-    );
+    await run(["builds", "compliance", "B1", "--encryption"], provider);
     expect(client.patch).toHaveBeenCalledWith("/v1/builds/B1", {
       data: {
         type: "builds",
@@ -1323,7 +1320,7 @@ describe("builds compliance", () => {
   it("should not write when the build already has that answer", async () => {
     const { client, provider } = writable(false);
     const result = await run(
-      ["builds", "compliance", "B1", "--no-encryption", "--yes"],
+      ["builds", "compliance", "B1", "--no-encryption"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1331,9 +1328,9 @@ describe("builds compliance", () => {
     expect(JSON.parse(result.stdout)).toMatchObject({ changed: false });
   });
 
-  it("should require an answer, even with --yes", async () => {
+  it("should require an answer", async () => {
     const { client, provider } = writable(null);
-    const result = await run(["builds", "compliance", "B1", "--yes"], provider);
+    const result = await run(["builds", "compliance", "B1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("Give --no-encryption or --encryption.");
     expect(client.get).not.toHaveBeenCalled();
@@ -1343,7 +1340,7 @@ describe("builds compliance", () => {
   it("should reject a build id that is not one path segment", async () => {
     const { client, provider } = writable(null);
     const result = await run(
-      ["builds", "compliance", "../apps", "--no-encryption"],
+      ["builds", "compliance", "../apps", "--no-encryption", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -1733,7 +1730,7 @@ describe("testflight testers add", () => {
   };
   const emails = "in@example.com,app@example.com";
 
-  it("should only show what would happen to each email without --yes", async () => {
+  it("should only show what would happen to each email with --dry-run", async () => {
     const { client, provider } = testflightClient(options);
     const result = await run(
       [
@@ -1745,6 +1742,7 @@ describe("testflight testers add", () => {
         emails,
         "--email",
         "new@example.com",
+        "--dry-run",
       ],
       provider,
     );
@@ -1774,7 +1772,7 @@ describe("testflight testers add", () => {
     expect(result.stderr).toContain("Dry run: nothing was changed");
   });
 
-  it("should add app testers to the group and invite new ones with --yes", async () => {
+  it("should add app testers to the group and invite new ones", async () => {
     const { client, provider } = testflightClient(options);
     const result = await run(
       [
@@ -1784,7 +1782,6 @@ describe("testflight testers add", () => {
         "G1",
         "--email",
         `${emails},new@example.com`,
-        "--yes",
       ],
       provider,
     );
@@ -1818,15 +1815,7 @@ describe("testflight testers add", () => {
   it("should write nothing when everyone is already in the group", async () => {
     const { client, provider } = testflightClient(options);
     const result = await run(
-      [
-        "testflight",
-        "testers",
-        "add",
-        "G1",
-        "--email",
-        "in@example.com",
-        "--yes",
-      ],
+      ["testflight", "testers", "add", "G1", "--email", "in@example.com"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1835,11 +1824,14 @@ describe("testflight testers add", () => {
 
   it("should reject a missing or malformed email before calling Apple", async () => {
     const { client, provider } = testflightClient();
-    const missing = await run(["testflight", "testers", "add", "G1"], provider);
+    const missing = await run(
+      ["testflight", "testers", "add", "G1", "--dry-run"],
+      provider,
+    );
     expect(missing.exitCode).toBe(1);
     expect(missing.stderr).toContain("Give at least one tester with --email.");
     const bad = await run(
-      ["testflight", "testers", "add", "G1", "--email", "nope"],
+      ["testflight", "testers", "add", "G1", "--email", "nope", "--dry-run"],
       provider,
     );
     expect(bad.exitCode).toBe(1);
@@ -1851,7 +1843,7 @@ describe("testflight testers add", () => {
 describe("testflight testers remove", () => {
   const options = { members: { "in@example.com": "T1" } };
 
-  it("should only show which emails are in the group without --yes", async () => {
+  it("should only show which emails are in the group with --dry-run", async () => {
     const { client, provider } = testflightClient(options);
     const result = await run(
       [
@@ -1861,6 +1853,7 @@ describe("testflight testers remove", () => {
         "G1",
         "--email",
         "in@example.com,out@example.com",
+        "--dry-run",
       ],
       provider,
     );
@@ -1876,7 +1869,7 @@ describe("testflight testers remove", () => {
     });
   });
 
-  it("should remove the group's testers with --yes", async () => {
+  it("should remove the group's testers", async () => {
     const { client, provider } = testflightClient(options);
     const result = await run(
       [
@@ -1886,7 +1879,6 @@ describe("testflight testers remove", () => {
         "G1",
         "--email",
         "in@example.com,out@example.com",
-        "--yes",
       ],
       provider,
     );
@@ -1904,15 +1896,7 @@ describe("testflight testers remove", () => {
   it("should not call Apple to remove when no email is in the group", async () => {
     const { client, provider } = testflightClient();
     await run(
-      [
-        "testflight",
-        "testers",
-        "remove",
-        "G1",
-        "--email",
-        "out@example.com",
-        "--yes",
-      ],
+      ["testflight", "testers", "remove", "G1", "--email", "out@example.com"],
       provider,
     );
     expect(client.delete).not.toHaveBeenCalled();
@@ -1920,10 +1904,10 @@ describe("testflight testers remove", () => {
 });
 
 describe("testflight groups add-build", () => {
-  it("should only show the group and the build without --yes", async () => {
+  it("should only show the group and the build with --dry-run", async () => {
     const { client, provider } = testflightClient();
     const result = await run(
-      ["testflight", "groups", "add-build", "G1", "B1"],
+      ["testflight", "groups", "add-build", "G1", "B1", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1944,10 +1928,10 @@ describe("testflight groups add-build", () => {
     });
   });
 
-  it("should add the build with --yes", async () => {
+  it("should add the build", async () => {
     const { client, provider } = testflightClient();
     const result = await run(
-      ["testflight", "groups", "add-build", "G1", "B1", "--yes"],
+      ["testflight", "groups", "add-build", "G1", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1972,7 +1956,7 @@ describe("testflight groups add-build", () => {
   });
 
   it("should refuse a build of another app, dry run included", async () => {
-    for (const flags of [[], ["--yes"]]) {
+    for (const flags of [[], ["--dry-run"]]) {
       const { client, provider } = testflightClient({ buildApp: "999" });
       const result = await run(
         ["testflight", "groups", "add-build", "G1", "B1", ...flags],
@@ -1989,7 +1973,7 @@ describe("testflight groups add-build", () => {
   it("should not write when the group already has the build", async () => {
     const { client, provider } = testflightClient({ buildInGroup: true });
     const result = await run(
-      ["testflight", "groups", "add-build", "G1", "B1", "--yes"],
+      ["testflight", "groups", "add-build", "G1", "B1"],
       provider,
     );
     expect(client.post).not.toHaveBeenCalled();
@@ -2004,7 +1988,7 @@ describe("testflight groups add-build", () => {
       }),
     );
     const result = await run(
-      ["testflight", "groups", "add-build", "G1", "B1", "--yes"],
+      ["testflight", "groups", "add-build", "G1", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -2013,12 +1997,21 @@ describe("testflight groups add-build", () => {
 });
 
 describe("testflight notes", () => {
-  it("should show the current and new notes without --yes", async () => {
+  it("should show the current and new notes with --dry-run", async () => {
     const { client, provider } = testflightClient({
       notes: { id: "L1", whatsNew: "Old notes" },
     });
     const result = await run(
-      ["testflight", "notes", "B1", "--locale", "en-GB", "--body", "New notes"],
+      [
+        "testflight",
+        "notes",
+        "B1",
+        "--locale",
+        "en-GB",
+        "--body",
+        "New notes",
+        "--dry-run",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -2042,21 +2035,12 @@ describe("testflight notes", () => {
     });
   });
 
-  it("should update existing notes with --yes", async () => {
+  it("should update existing notes", async () => {
     const { client, provider } = testflightClient({
       notes: { id: "L1", whatsNew: "Old notes" },
     });
     const result = await run(
-      [
-        "testflight",
-        "notes",
-        "B1",
-        "--locale",
-        "en-GB",
-        "--body",
-        "New notes",
-        "--yes",
-      ],
+      ["testflight", "notes", "B1", "--locale", "en-GB", "--body", "New notes"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -2083,16 +2067,7 @@ describe("testflight notes", () => {
     const file = join(dir, "notes.txt");
     await writeFile(file, "Try the timeline.\n");
     const result = await run(
-      [
-        "testflight",
-        "notes",
-        "B1",
-        "--locale",
-        "fr-FR",
-        "--body-file",
-        file,
-        "--yes",
-      ],
+      ["testflight", "notes", "B1", "--locale", "fr-FR", "--body-file", file],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -2110,16 +2085,7 @@ describe("testflight notes", () => {
       notes: { id: "L1", whatsNew: "Same" },
     });
     const result = await run(
-      [
-        "testflight",
-        "notes",
-        "B1",
-        "--locale",
-        "en-GB",
-        "--body",
-        "Same",
-        "--yes",
-      ],
+      ["testflight", "notes", "B1", "--locale", "en-GB", "--body", "Same"],
       provider,
     );
     expect(client.patch).not.toHaveBeenCalled();
@@ -2130,7 +2096,7 @@ describe("testflight notes", () => {
   it("should require a locale and the notes", async () => {
     const { client, provider } = testflightClient();
     const noLocale = await run(
-      ["testflight", "notes", "B1", "--body", "x"],
+      ["testflight", "notes", "B1", "--body", "x", "--dry-run"],
       provider,
     );
     expect(noLocale.exitCode).toBe(1);
@@ -2299,9 +2265,9 @@ describe("metadata set", () => {
     "one,two",
   ];
 
-  it("should show the current and new values without --yes", async () => {
+  it("should show the current and new values with --dry-run", async () => {
     const { client, provider } = metadataClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
     expect(result.stderr).toContain("Dry run");
@@ -2321,9 +2287,9 @@ describe("metadata set", () => {
     });
   });
 
-  it("should update only the changed fields with --yes", async () => {
+  it("should update only the changed fields", async () => {
     const { client, provider } = metadataClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith(
       "/v1/appStoreVersionLocalizations/VL1",
@@ -2348,7 +2314,7 @@ describe("metadata set", () => {
     const { client, provider } = metadataClient({
       versionState: "READY_FOR_DISTRIBUTION",
     });
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "[invalid_input] Version 2.4 is READY_FOR_DISTRIBUTION",
@@ -2369,7 +2335,6 @@ describe("metadata set", () => {
         "en-US",
         "--promotional-text",
         "Now with widgets",
-        "--yes",
       ],
       provider,
     );
@@ -2387,16 +2352,7 @@ describe("metadata set", () => {
   it("should report a locale the version does not have", async () => {
     const { client, provider } = metadataClient();
     const result = await run(
-      [
-        "metadata",
-        "set",
-        "V1",
-        "--locale",
-        "fr-FR",
-        "--whats-new",
-        "x",
-        "--yes",
-      ],
+      ["metadata", "set", "V1", "--locale", "fr-FR", "--whats-new", "x"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -2409,13 +2365,13 @@ describe("metadata set", () => {
   it("should require a locale, a field and valid URLs", async () => {
     const { client, provider } = metadataClient();
     const noField = await run(
-      ["metadata", "set", "V1", "--locale", "en-US"],
+      ["metadata", "set", "V1", "--locale", "en-US", "--dry-run"],
       provider,
     );
     expect(noField.exitCode).toBe(1);
     expect(noField.stderr).toContain("Give at least one field to change");
     const noLocale = await run(
-      ["metadata", "set", "V1", "--keywords", "a"],
+      ["metadata", "set", "V1", "--keywords", "a", "--dry-run"],
       provider,
     );
     expect(noLocale.exitCode).toBe(1);
@@ -2429,6 +2385,7 @@ describe("metadata set", () => {
         "en-US",
         "--support-url",
         "javascript:alert(1)",
+        "--dry-run",
       ],
       provider,
     );
@@ -2502,9 +2459,9 @@ describe("app-info set", () => {
     "New subtitle",
   ];
 
-  it("should show the current and new values without --yes", async () => {
+  it("should show the current and new values with --dry-run", async () => {
     const { client, provider } = metadataClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toEqual({
@@ -2518,9 +2475,9 @@ describe("app-info set", () => {
     });
   });
 
-  it("should update the locale with --yes", async () => {
+  it("should update the locale", async () => {
     const { client, provider } = metadataClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith("/v1/appInfoLocalizations/AL1", {
       data: {
@@ -2542,7 +2499,7 @@ describe("app-info set", () => {
     const { client, provider } = metadataClient({
       appInfoState: "READY_FOR_DISTRIBUTION",
     });
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "[invalid_input] App info AI1 is READY_FOR_DISTRIBUTION",
@@ -2553,7 +2510,7 @@ describe("app-info set", () => {
   it("should report a locale the app info does not have", async () => {
     const { client, provider } = metadataClient();
     const result = await run(
-      ["app-info", "set", "AI1", "--locale", "fr-FR", "--name", "x", "--yes"],
+      ["app-info", "set", "AI1", "--locale", "fr-FR", "--name", "x"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -2566,13 +2523,13 @@ describe("app-info set", () => {
   it("should require a locale, a field, valid URLs and a one-segment id", async () => {
     const { client, provider } = metadataClient();
     const noField = await run(
-      ["app-info", "set", "AI1", "--locale", "en-US"],
+      ["app-info", "set", "AI1", "--locale", "en-US", "--dry-run"],
       provider,
     );
     expect(noField.exitCode).toBe(1);
     expect(noField.stderr).toContain("Give at least one field to change");
     const noLocale = await run(
-      ["app-info", "set", "AI1", "--subtitle", "a"],
+      ["app-info", "set", "AI1", "--subtitle", "a", "--dry-run"],
       provider,
     );
     expect(noLocale.exitCode).toBe(1);
@@ -2586,13 +2543,23 @@ describe("app-info set", () => {
         "en-US",
         "--privacy-policy-url",
         "ftp://x",
+        "--dry-run",
       ],
       provider,
     );
     expect(badUrl.exitCode).toBe(1);
     expect(badUrl.stderr).toContain("[invalid_input]");
     const badId = await run(
-      ["app-info", "set", "../apps", "--locale", "en-US", "--name", "x"],
+      [
+        "app-info",
+        "set",
+        "../apps",
+        "--locale",
+        "en-US",
+        "--name",
+        "x",
+        "--dry-run",
+      ],
       provider,
     );
     expect(badId.exitCode).toBe(1);
@@ -2990,11 +2957,11 @@ describe("screenshots upload", () => {
     return dir;
   }
 
-  it("should show where each file goes without --yes", async () => {
+  it("should show where each file goes with --dry-run", async () => {
     const { client, provider } = screenshotsClient();
     const dir = await folder();
     const result = await run(
-      ["screenshots", "upload", "V1", "--dir", dir],
+      ["screenshots", "upload", "V1", "--dir", dir, "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -3035,11 +3002,11 @@ describe("screenshots upload", () => {
     expect(output.skipped).toEqual(["en-US/notes.txt"]);
   });
 
-  it("should reserve, send the parts, commit and place each file with --yes", async () => {
+  it("should reserve, send the parts, commit and place each file", async () => {
     const { client, provider } = screenshotsClient();
     const dir = await folder();
     const result = await run(
-      ["screenshots", "upload", "V1", "--dir", dir, "--yes"],
+      ["screenshots", "upload", "V1", "--dir", dir],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -3104,7 +3071,7 @@ describe("screenshots upload", () => {
       versionState: "READY_FOR_DISTRIBUTION",
     });
     const result = await run(
-      ["screenshots", "upload", "V1", "--dir", await folder(), "--yes"],
+      ["screenshots", "upload", "V1", "--dir", await folder()],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -3125,7 +3092,7 @@ describe("screenshots upload", () => {
       await mkdir(join(dir, file.split("/")[0] ?? ""));
       await writeFile(join(dir, file), content);
       const result = await run(
-        ["screenshots", "upload", "V1", "--dir", dir, "--yes"],
+        ["screenshots", "upload", "V1", "--dir", dir],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -3142,9 +3109,9 @@ describe("screenshots upload", () => {
     for (const n of [1, 2, 3]) {
       await writeFile(join(dir, "en-US", `${IPHONE}-${n}.mp4`), "video");
     }
-    for (const yes of [[], ["--yes"]]) {
+    for (const flags of [[], ["--dry-run"]]) {
       const result = await run(
-        ["screenshots", "upload", "V1", "--dir", dir, ...yes],
+        ["screenshots", "upload", "V1", "--dir", dir, ...flags],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -3173,7 +3140,7 @@ describe("screenshots upload", () => {
       return placeOrFail?.(path, body) as never;
     });
     const result = await run(
-      ["screenshots", "upload", "V1", "--dir", await folder(), "--yes"],
+      ["screenshots", "upload", "V1", "--dir", await folder()],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -3191,7 +3158,7 @@ describe("screenshots upload", () => {
       ),
     );
     const result = await run(
-      ["screenshots", "upload", "V1", "--dir", await folder(), "--yes"],
+      ["screenshots", "upload", "V1", "--dir", await folder()],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -3202,7 +3169,10 @@ describe("screenshots upload", () => {
 
   it("should require --dir", async () => {
     const { client, provider } = screenshotsClient();
-    const result = await run(["screenshots", "upload", "V1"], provider);
+    const result = await run(
+      ["screenshots", "upload", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("--dir");
     expect(client.get).not.toHaveBeenCalled();
@@ -3222,9 +3192,9 @@ describe("screenshots reorder", () => {
     "P2,P1",
   ];
 
-  it("should show the current and new order without --yes", async () => {
+  it("should show the current and new order with --dry-run", async () => {
     const { client, provider } = screenshotsClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     const output = JSON.parse(result.stdout);
@@ -3245,9 +3215,9 @@ describe("screenshots reorder", () => {
     });
   });
 
-  it("should send an ordering request with --yes", async () => {
+  it("should send an ordering request", async () => {
     const { client, provider } = screenshotsClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith(
       "/v1/appAssetLibraryPlacementOrderingRequests",
@@ -3278,7 +3248,7 @@ describe("screenshots reorder", () => {
   it("should not write an order that is unchanged", async () => {
     const { client, provider } = screenshotsClient();
     const result = await run(
-      [...args.slice(0, -1), "P1", "--placement", "P2", "--yes"],
+      [...args.slice(0, -1), "P1", "--placement", "P2"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -3289,7 +3259,7 @@ describe("screenshots reorder", () => {
     const { client, provider } = screenshotsClient({
       versionState: "READY_FOR_DISTRIBUTION",
     });
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(client.post).not.toHaveBeenCalled();
@@ -3298,7 +3268,7 @@ describe("screenshots reorder", () => {
   it("should require every screenshot of the group and nothing else", async () => {
     for (const ids of ["P1", "P1,P3", "P1,P9"]) {
       const { client, provider } = screenshotsClient();
-      const result = await run([...args.slice(0, -1), ids, "--yes"], provider);
+      const result = await run([...args.slice(0, -1), ids], provider);
       expect(result.exitCode).toBe(1);
       expect(client.post).not.toHaveBeenCalled();
     }
@@ -3306,9 +3276,12 @@ describe("screenshots reorder", () => {
 });
 
 describe("screenshots delete", () => {
-  it("should show each placement without --yes", async () => {
+  it("should show each placement with --dry-run", async () => {
     const { client, provider } = screenshotsClient();
-    const result = await run(["screenshots", "delete", "P1"], provider);
+    const result = await run(
+      ["screenshots", "delete", "P1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.delete).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toEqual({
@@ -3336,10 +3309,7 @@ describe("screenshots delete", () => {
       ["C1", "not on an App Store version localization"],
     ] as const) {
       const { client, provider } = screenshotsClient();
-      const result = await run(
-        ["screenshots", "delete", id, "--yes"],
-        provider,
-      );
+      const result = await run(["screenshots", "delete", id], provider);
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain("[invalid_input]");
       expect(result.stderr).toContain(message);
@@ -3351,10 +3321,7 @@ describe("screenshots delete", () => {
     const { client, provider } = screenshotsClient({
       versionState: "READY_FOR_DISTRIBUTION",
     });
-    const result = await run(
-      ["screenshots", "delete", "P1", "--yes"],
-      provider,
-    );
+    const result = await run(["screenshots", "delete", "P1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(client.delete).not.toHaveBeenCalled();
@@ -3362,21 +3329,15 @@ describe("screenshots delete", () => {
 
   it("should reject an id that is not one path segment", async () => {
     const { client, provider } = screenshotsClient();
-    const result = await run(
-      ["screenshots", "delete", "a/b", "--yes"],
-      provider,
-    );
+    const result = await run(["screenshots", "delete", "a/b"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(client.get).not.toHaveBeenCalled();
   });
 
-  it("should delete the placement with --yes", async () => {
+  it("should delete the placement", async () => {
     const { client, provider } = screenshotsClient();
-    const result = await run(
-      ["screenshots", "delete", "P1", "--yes"],
-      provider,
-    );
+    const result = await run(["screenshots", "delete", "P1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.delete).toHaveBeenCalledWith(
       "/v1/appAssetLibraryPlacements/P1",
@@ -3633,9 +3594,9 @@ describe("custom-pages create", () => {
     "Snow sale",
   ];
 
-  it("should show the page and how many the app has without --yes", async () => {
+  it("should show the page and how many the app has with --dry-run", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("Dry run");
     expect(client.post).not.toHaveBeenCalled();
@@ -3653,9 +3614,9 @@ describe("custom-pages create", () => {
     });
   });
 
-  it("should create the page with its first version and locale with --yes", async () => {
+  it("should create the page with its first version and locale", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/appCustomProductPages", {
       data: {
@@ -3721,7 +3682,7 @@ describe("custom-pages create", () => {
         ],
       }),
     );
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain(
@@ -3732,7 +3693,10 @@ describe("custom-pages create", () => {
 
   it("should require a name and a locale", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run(["custom-pages", "create", "123"], provider);
+    const result = await run(
+      ["custom-pages", "create", "123", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("--name");
     expect(result.stderr).toContain("--locale");
@@ -3753,9 +3717,9 @@ describe("custom-pages set", () => {
     "myapp://winter",
   ];
 
-  it("should show the current and new values without --yes", async () => {
+  it("should show the current and new values with --dry-run", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toEqual({
@@ -3776,9 +3740,9 @@ describe("custom-pages set", () => {
     });
   });
 
-  it("should update the version's deep link and the locale's text with --yes", async () => {
+  it("should update the version's deep link and the locale's text", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith(
       "/v1/appCustomProductPageVersions/CV1",
@@ -3810,7 +3774,7 @@ describe("custom-pages set", () => {
     const { client, provider } = customPagesClient({
       versionState: "WAITING_FOR_REVIEW",
     });
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "[invalid_input] Version 2 of custom product page Summer is WAITING_FOR_REVIEW",
@@ -3829,7 +3793,6 @@ describe("custom-pages set", () => {
         "fr-FR",
         "--promotional-text",
         "x",
-        "--yes",
       ],
       provider,
     );
@@ -3842,7 +3805,7 @@ describe("custom-pages set", () => {
   it("should need --locale for promotional text", async () => {
     const { client, provider } = customPagesClient();
     const result = await run(
-      ["custom-pages", "set", "CV1", "--promotional-text", "x"],
+      ["custom-pages", "set", "CV1", "--promotional-text", "x", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -3852,13 +3815,13 @@ describe("custom-pages set", () => {
 });
 
 describe("custom-pages upload", () => {
-  it("should place each file on the page's localization with --yes", async () => {
+  it("should place each file on the page's localization", async () => {
     const { client, provider } = customPagesClient();
     const dir = await mkdtemp(join(tmpdir(), "asc-custom-pages-"));
     await mkdir(join(dir, "ja"));
     await writeFile(join(dir, "ja", "1.png"), png(1290, 2796));
     const dry = await run(
-      ["custom-pages", "upload", "CV1", "--dir", dir],
+      ["custom-pages", "upload", "CV1", "--dir", dir, "--dry-run"],
       provider,
     );
     expect(dry.exitCode).toBe(0);
@@ -3874,7 +3837,7 @@ describe("custom-pages upload", () => {
     ]);
     vi.mocked(console.log).mockClear();
     const result = await run(
-      ["custom-pages", "upload", "CV1", "--dir", dir, "--yes"],
+      ["custom-pages", "upload", "CV1", "--dir", dir],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -3904,7 +3867,7 @@ describe("custom-pages upload", () => {
       versionState: "APPROVED",
     });
     const result = await run(
-      ["custom-pages", "upload", "CV1", "--dir", "/nonexistent", "--yes"],
+      ["custom-pages", "upload", "CV1", "--dir", "/nonexistent"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -3914,9 +3877,12 @@ describe("custom-pages upload", () => {
 });
 
 describe("custom-pages submit", () => {
-  it("should only show the version and submission without --yes", async () => {
+  it("should only show the version and submission with --dry-run", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run(["custom-pages", "submit", "CV1"], provider);
+    const result = await run(
+      ["custom-pages", "submit", "CV1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(client.patch).not.toHaveBeenCalled();
@@ -3938,12 +3904,9 @@ describe("custom-pages submit", () => {
     );
   });
 
-  it("should create a submission, add the version and submit it with --yes", async () => {
+  it("should create a submission, add the version and submit it", async () => {
     const { client, provider } = customPagesClient();
-    const result = await run(
-      ["custom-pages", "submit", "CV1", "--yes"],
-      provider,
-    );
+    const result = await run(["custom-pages", "submit", "CV1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissions", {
       data: {
@@ -3999,10 +3962,7 @@ describe("custom-pages submit", () => {
         },
       ],
     });
-    const result = await run(
-      ["custom-pages", "submit", "CV1", "--yes"],
-      provider,
-    );
+    const result = await run(["custom-pages", "submit", "CV1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(client.patch).toHaveBeenCalledWith(
@@ -4026,7 +3986,10 @@ describe("custom-pages submit", () => {
         },
       ],
     });
-    const result = await run(["custom-pages", "submit", "CV1"], provider);
+    const result = await run(
+      ["custom-pages", "submit", "CV1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "[invalid_input] The app's review submission RS1 (no platform yet) is being prepared with 1 other item(s), which submitting would send for review too: reviewSubmissionItem RI1.",
@@ -4038,10 +4001,7 @@ describe("custom-pages submit", () => {
     const { client, provider } = customPagesClient({
       versionState: "APPROVED",
     });
-    const result = await run(
-      ["custom-pages", "submit", "CV1", "--yes"],
-      provider,
-    );
+    const result = await run(["custom-pages", "submit", "CV1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("is APPROVED, so it cannot be submitted");
     expect(client.post).not.toHaveBeenCalled();
@@ -4335,9 +4295,9 @@ describe("page-tests create", () => {
     "en-US,ja",
   ];
 
-  it("should show the test and how many tests are open without --yes", async () => {
+  it("should show the test and how many tests are open with --dry-run", async () => {
     const { client, provider } = pageTestsClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("Dry run");
     expect(client.post).not.toHaveBeenCalled();
@@ -4359,9 +4319,9 @@ describe("page-tests create", () => {
     });
   });
 
-  it("should create the test, its treatments and their locales with --yes", async () => {
+  it("should create the test, its treatments and their locales", async () => {
     const { client, provider } = pageTestsClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v2/appStoreVersionExperiments", {
       data: {
@@ -4434,7 +4394,7 @@ describe("page-tests create", () => {
           )
         : (post?.(path, body) as never),
     );
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("Test T2 was created");
     expect(result.stderr).toContain("Bold (NT1)");
@@ -4450,6 +4410,7 @@ describe("page-tests create", () => {
         "--traffic-proportion",
         "150",
         ...["A", "B", "C", "D"].flatMap((name) => ["--treatment", name]),
+        "--dry-run",
       ],
       provider,
     );
@@ -4463,13 +4424,13 @@ describe("page-tests create", () => {
 });
 
 describe("page-tests upload", () => {
-  it("should place each file on the treatment's localization with --yes", async () => {
+  it("should place each file on the treatment's localization", async () => {
     const { client, provider } = pageTestsClient();
     const dir = await mkdtemp(join(tmpdir(), "asc-page-tests-"));
     await mkdir(join(dir, "ja"));
     await writeFile(join(dir, "ja", "1.png"), png(1290, 2796));
     const dry = await run(
-      ["page-tests", "upload", "TR1", "--dir", dir],
+      ["page-tests", "upload", "TR1", "--dir", dir, "--dry-run"],
       provider,
     );
     expect(dry.exitCode).toBe(0);
@@ -4485,7 +4446,7 @@ describe("page-tests upload", () => {
     ]);
     vi.mocked(console.log).mockClear();
     const result = await run(
-      ["page-tests", "upload", "TR1", "--dir", dir, "--yes"],
+      ["page-tests", "upload", "TR1", "--dir", dir],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -4513,7 +4474,7 @@ describe("page-tests upload", () => {
   it("should refuse a test in review", async () => {
     const { client, provider } = pageTestsClient({ state: "IN_REVIEW" });
     const result = await run(
-      ["page-tests", "upload", "TR1", "--dir", "/nonexistent", "--yes"],
+      ["page-tests", "upload", "TR1", "--dir", "/nonexistent"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -4525,9 +4486,12 @@ describe("page-tests upload", () => {
 });
 
 describe("page-tests submit", () => {
-  it("should only show the test and submission without --yes", async () => {
+  it("should only show the test and submission with --dry-run", async () => {
     const { client, provider } = pageTestsClient();
-    const result = await run(["page-tests", "submit", "T1"], provider);
+    const result = await run(
+      ["page-tests", "submit", "T1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toEqual({
@@ -4538,9 +4502,9 @@ describe("page-tests submit", () => {
     });
   });
 
-  it("should add the test to a new submission and submit it with --yes", async () => {
+  it("should add the test to a new submission and submit it", async () => {
     const { client, provider } = pageTestsClient();
-    const result = await run(["page-tests", "submit", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "submit", "T1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissionItems", {
       data: {
@@ -4577,7 +4541,7 @@ describe("page-tests submit", () => {
         },
       ],
     });
-    const result = await run(["page-tests", "submit", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "submit", "T1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("1 other item(s)");
     expect(client.post).not.toHaveBeenCalled();
@@ -4585,13 +4549,13 @@ describe("page-tests submit", () => {
 });
 
 describe("page-tests start and stop", () => {
-  it("should start an approved test with --yes", async () => {
+  it("should start an approved test", async () => {
     const { client, provider } = pageTestsClient({ state: "APPROVED" });
-    const dry = await run(["page-tests", "start", "T1"], provider);
+    const dry = await run(["page-tests", "start", "T1", "--dry-run"], provider);
     expect(dry.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
-    const result = await run(["page-tests", "start", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "start", "T1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith(
       "/v2/appStoreVersionExperiments/T1",
@@ -4610,7 +4574,7 @@ describe("page-tests start and stop", () => {
 
   it("should refuse to start a test that still needs review", async () => {
     const { client, provider } = pageTestsClient();
-    const result = await run(["page-tests", "start", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "start", "T1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "is PREPARE_FOR_SUBMISSION, so it cannot start",
@@ -4620,7 +4584,10 @@ describe("page-tests start and stop", () => {
 
   it("should start a test that needs no review", async () => {
     const { provider } = pageTestsClient({ reviewRequired: false });
-    const result = await run(["page-tests", "start", "T1"], provider);
+    const result = await run(
+      ["page-tests", "start", "T1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout).dryRun).toBe(true);
   });
@@ -4630,30 +4597,33 @@ describe("page-tests start and stop", () => {
       state: "APPROVED",
       startDate: "2026-11-20T00:00:00Z",
     });
-    const result = await run(["page-tests", "start", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "start", "T1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("already started on 2026-11-20T00:00:00Z");
     expect(client.patch).not.toHaveBeenCalled();
   });
 
-  it("should show a running test without stopping it when --yes is missing", async () => {
+  it("should show a running test without stopping it with --dry-run", async () => {
     const { client, provider } = pageTestsClient({
       state: "APPROVED",
       startDate: "2026-11-20T00:00:00Z",
     });
-    const result = await run(["page-tests", "stop", "T1"], provider);
+    const result = await run(
+      ["page-tests", "stop", "T1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout).dryRun).toBe(true);
     expect(result.stderr).toContain("Dry run");
     expect(client.patch).not.toHaveBeenCalled();
   });
 
-  it("should stop a running test with --yes", async () => {
+  it("should stop a running test", async () => {
     const { client, provider } = pageTestsClient({
       state: "APPROVED",
       startDate: "2026-11-20T00:00:00Z",
     });
-    const result = await run(["page-tests", "stop", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "stop", "T1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith(
       "/v2/appStoreVersionExperiments/T1",
@@ -4673,7 +4643,7 @@ describe("page-tests start and stop", () => {
       state: "STOPPED",
       startDate: "2026-11-20T00:00:00Z",
     });
-    const result = await run(["page-tests", "stop", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "stop", "T1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("is already STOPPED");
     expect(client.patch).not.toHaveBeenCalled();
@@ -4681,7 +4651,7 @@ describe("page-tests start and stop", () => {
 
   it("should refuse to stop a test that has not started", async () => {
     const { client, provider } = pageTestsClient({ state: "APPROVED" });
-    const result = await run(["page-tests", "stop", "T1", "--yes"], provider);
+    const result = await run(["page-tests", "stop", "T1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("has not started");
     expect(client.patch).not.toHaveBeenCalled();
@@ -5004,9 +4974,9 @@ describe("events create", () => {
     "2027-03-31T00:00:00Z",
   ];
 
-  it("should show the event and how many the app has without --yes", async () => {
+  it("should show the event and how many the app has with --dry-run", async () => {
     const { client, provider } = eventsClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(result.stderr).toContain("Dry run");
@@ -5036,9 +5006,9 @@ describe("events create", () => {
     });
   });
 
-  it("should create the event and its primary locale with --yes", async () => {
+  it("should create the event and its primary locale", async () => {
     const { client, provider } = eventsClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/appEvents", {
       data: {
@@ -5085,7 +5055,7 @@ describe("events create", () => {
         ? Promise.reject(new AscApiError(409, {}))
         : (create?.(path, body) as never),
     );
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "In-app event E2 was created but its en-US name and descriptions were not saved",
@@ -5100,7 +5070,10 @@ describe("events create", () => {
       ["--reference-name", "X", "--locale", "en-US", "--territories", "us"],
       ["--reference-name", "X", "--locale", "en-US", "--event-start", "soon"],
     ]) {
-      const result = await run(["events", "create", "123", ...extra], provider);
+      const result = await run(
+        ["events", "create", "123", ...extra, "--dry-run"],
+        provider,
+      );
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain("[invalid_input]");
     }
@@ -5109,7 +5082,7 @@ describe("events create", () => {
 });
 
 describe("events set", () => {
-  it("should show the current and new values without --yes", async () => {
+  it("should show the current and new values with --dry-run", async () => {
     const { client, provider } = eventsClient();
     const result = await run(
       [
@@ -5120,6 +5093,7 @@ describe("events set", () => {
         "en-US",
         "--long-description",
         "Long",
+        "--dry-run",
       ],
       provider,
     );
@@ -5137,7 +5111,7 @@ describe("events set", () => {
     });
   });
 
-  it("should update only the changed fields with --yes", async () => {
+  it("should update only the changed fields", async () => {
     const { client, provider } = eventsClient();
     const result = await run(
       [
@@ -5150,7 +5124,6 @@ describe("events set", () => {
         "Winter challenge",
         "--long-description",
         "Long",
-        "--yes",
       ],
       provider,
     );
@@ -5165,10 +5138,10 @@ describe("events set", () => {
     expect(JSON.parse(result.stdout).changed).toEqual(["longDescription"]);
   });
 
-  it("should add a locale the event does not have with --yes", async () => {
+  it("should add a locale the event does not have", async () => {
     const { client, provider } = eventsClient();
     const result = await run(
-      ["events", "set", "E1", "--locale", "ja", "--name", "冬", "--yes"],
+      ["events", "set", "E1", "--locale", "ja", "--name", "冬"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -5186,7 +5159,7 @@ describe("events set", () => {
   it("should refuse an event in review", async () => {
     const { client, provider } = eventsClient({ state: "IN_REVIEW" });
     const result = await run(
-      ["events", "set", "E1", "--locale", "en-US", "--name", "X", "--yes"],
+      ["events", "set", "E1", "--locale", "en-US", "--name", "X"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -5199,7 +5172,7 @@ describe("events set", () => {
   it("should need a field to change", async () => {
     const { provider } = eventsClient();
     const result = await run(
-      ["events", "set", "E1", "--locale", "en-US"],
+      ["events", "set", "E1", "--locale", "en-US", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -5220,14 +5193,14 @@ describe("events upload", () => {
     return dir;
   }
 
-  it("should place each file by the type and group in its name with --yes", async () => {
+  it("should place each file by the type and group in its name", async () => {
     const { client, provider } = eventsClient();
     const dir = await folder([
       "EVENT_CARD_ASSET.png",
       "EVENT_DETAILS_PAGE_ASSET-EVENT_DETAILS_IPHONE.mp4",
     ]);
     const dry = await run(
-      ["events", "upload", "123", "E1", "--dir", dir],
+      ["events", "upload", "123", "E1", "--dir", dir, "--dry-run"],
       provider,
     );
     expect(dry.exitCode).toBe(0);
@@ -5250,7 +5223,7 @@ describe("events upload", () => {
     ]);
     vi.mocked(console.log).mockClear();
     const result = await run(
-      ["events", "upload", "123", "E1", "--dir", dir, "--yes"],
+      ["events", "upload", "123", "E1", "--dir", dir],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -5313,7 +5286,6 @@ describe("events upload", () => {
         "E1",
         "--dir",
         await folder(["EVENT_CARD_ASSET.png", "EVENT_CARD_ASSET.mp4"]),
-        "--yes",
       ],
       provider,
     );
@@ -5343,15 +5315,7 @@ describe("events upload", () => {
     for (const [file, message] of cases) {
       const { client, provider } = eventsClient();
       const result = await run(
-        [
-          "events",
-          "upload",
-          "123",
-          "E1",
-          "--dir",
-          await folder([file]),
-          "--yes",
-        ],
+        ["events", "upload", "123", "E1", "--dir", await folder([file])],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -5370,7 +5334,6 @@ describe("events upload", () => {
         "E1",
         "--dir",
         await folder(["EVENT_CARD_ASSET.png"]),
-        "--yes",
       ],
       provider,
     );
@@ -5382,7 +5345,7 @@ describe("events upload", () => {
   it("should report an event that is not the app's", async () => {
     const { client, provider } = eventsClient();
     const result = await run(
-      ["events", "upload", "123", "E7", "--dir", "/nonexistent", "--yes"],
+      ["events", "upload", "123", "E7", "--dir", "/nonexistent"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -5394,9 +5357,12 @@ describe("events upload", () => {
 });
 
 describe("events submit", () => {
-  it("should show the event, submission and events past review without --yes", async () => {
+  it("should show the event, submission and events past review with --dry-run", async () => {
     const { client, provider } = eventsClient();
-    const result = await run(["events", "submit", "123", "E1"], provider);
+    const result = await run(
+      ["events", "submit", "123", "E1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(client.get).toHaveBeenCalledWith(
@@ -5415,12 +5381,9 @@ describe("events submit", () => {
     });
   });
 
-  it("should add the event to a new submission and submit it with --yes", async () => {
+  it("should add the event to a new submission and submit it", async () => {
     const { client, provider } = eventsClient();
-    const result = await run(
-      ["events", "submit", "123", "E1", "--yes"],
-      provider,
-    );
+    const result = await run(["events", "submit", "123", "E1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissionItems", {
       data: {
@@ -5447,10 +5410,7 @@ describe("events submit", () => {
         errors: [{ code: "STATE_ERROR", detail: "Too many events." }],
       }),
     );
-    const result = await run(
-      ["events", "submit", "123", "E1", "--yes"],
-      provider,
-    );
+    const result = await run(["events", "submit", "123", "E1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain("Apple's limit of events at once");
@@ -5459,10 +5419,7 @@ describe("events submit", () => {
 
   it("should refuse an event that is already published", async () => {
     const { client, provider } = eventsClient({ state: "PUBLISHED" });
-    const result = await run(
-      ["events", "submit", "123", "E1", "--yes"],
-      provider,
-    );
+    const result = await run(["events", "submit", "123", "E1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("is PUBLISHED, so it cannot be submitted");
     expect(client.post).not.toHaveBeenCalled();
@@ -5724,10 +5681,18 @@ describe("availability", () => {
 });
 
 describe("availability set", () => {
-  it("should show each territory's current availability without --yes", async () => {
+  it("should show each territory's current availability with --dry-run", async () => {
     const { client, provider } = storeClient();
     const result = await run(
-      ["availability", "set", "123", "--territory", "usa,GBR", "--available"],
+      [
+        "availability",
+        "set",
+        "123",
+        "--territory",
+        "usa,GBR",
+        "--available",
+        "--dry-run",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -5760,7 +5725,7 @@ describe("availability set", () => {
     });
   });
 
-  it("should change only the territories that differ with --yes", async () => {
+  it("should change only the territories that differ", async () => {
     const { client, provider } = storeClient();
     const result = await run(
       [
@@ -5772,7 +5737,6 @@ describe("availability set", () => {
         "--territory",
         "JPN",
         "--available",
-        "--yes",
       ],
       provider,
     );
@@ -5799,15 +5763,7 @@ describe("availability set", () => {
   it("should name the territories already changed when one fails", async () => {
     const { provider } = storeClient({ failPatchAt: 1 });
     const result = await run(
-      [
-        "availability",
-        "set",
-        "123",
-        "--territory",
-        "GBR,JPN",
-        "--available",
-        "--yes",
-      ],
+      ["availability", "set", "123", "--territory", "GBR,JPN", "--available"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -5823,15 +5779,7 @@ describe("availability set", () => {
       .mockResolvedValueOnce({ data: {} })
       .mockRejectedValueOnce(new AscApiError(503, undefined));
     const result = await run(
-      [
-        "availability",
-        "set",
-        "123",
-        "--territory",
-        "GBR,JPN",
-        "--available",
-        "--yes",
-      ],
+      ["availability", "set", "123", "--territory", "GBR,JPN", "--available"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -5844,15 +5792,7 @@ describe("availability set", () => {
   it("should remove territories with --no-available", async () => {
     const { client, provider } = storeClient();
     const result = await run(
-      [
-        "availability",
-        "set",
-        "123",
-        "--territory",
-        "USA",
-        "--no-available",
-        "--yes",
-      ],
+      ["availability", "set", "123", "--territory", "USA", "--no-available"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -5871,7 +5811,15 @@ describe("availability set", () => {
   it("should refuse a territory the app has no entry for, or a missing choice", async () => {
     const { client, provider } = storeClient();
     const unknown = await run(
-      ["availability", "set", "123", "--territory", "FRA", "--available"],
+      [
+        "availability",
+        "set",
+        "123",
+        "--territory",
+        "FRA",
+        "--available",
+        "--dry-run",
+      ],
       provider,
     );
     expect(unknown.exitCode).toBe(1);
@@ -5879,13 +5827,13 @@ describe("availability set", () => {
       "[not_found] App 123 has no availability entry for FRA",
     );
     const noChoice = await run(
-      ["availability", "set", "123", "--territory", "USA"],
+      ["availability", "set", "123", "--territory", "USA", "--dry-run"],
       provider,
     );
     expect(noChoice.exitCode).toBe(1);
     expect(noChoice.stderr).toContain("--no-available");
     const noTerritory = await run(
-      ["availability", "set", "123", "--available"],
+      ["availability", "set", "123", "--available", "--dry-run"],
       provider,
     );
     expect(noTerritory.exitCode).toBe(1);
@@ -5937,9 +5885,9 @@ describe("age-rating set", () => {
     "lootBox=true",
   ];
 
-  it("should show the current and new answers without --yes", async () => {
+  it("should show the current and new answers with --dry-run", async () => {
     const { client, provider } = storeClient();
-    const result = await run(args, provider);
+    const result = await run([...args, "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toEqual({
@@ -5957,9 +5905,9 @@ describe("age-rating set", () => {
     });
   });
 
-  it("should send only the changed answers with --yes", async () => {
+  it("should send only the changed answers", async () => {
     const { client, provider } = storeClient();
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith("/v1/ageRatingDeclarations/D1", {
       data: {
@@ -5979,7 +5927,7 @@ describe("age-rating set", () => {
 
   it("should name the answers Apple rejects", async () => {
     const { provider } = storeClient({ failPatchAt: 0 });
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "[invalid_input] App Store Connect rejected the age rating answers violenceRealistic, lootBox",
@@ -5991,7 +5939,7 @@ describe("age-rating set", () => {
     const { client, provider } = storeClient({
       appInfoState: "READY_FOR_DISTRIBUTION",
     });
-    const result = await run([...args, "--yes"], provider);
+    const result = await run(args, provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "[invalid_input] App info AI1 is READY_FOR_DISTRIBUTION",
@@ -6002,7 +5950,7 @@ describe("age-rating set", () => {
   it("should refuse a question the declaration does not have, and bad answers", async () => {
     const { client, provider } = storeClient();
     const unknown = await run(
-      ["age-rating", "set", "AI1", "--answer", "horror=NONE"],
+      ["age-rating", "set", "AI1", "--answer", "horror=NONE", "--dry-run"],
       provider,
     );
     expect(unknown.exitCode).toBe(1);
@@ -6010,7 +5958,7 @@ describe("age-rating set", () => {
       "[invalid_input] The age rating declaration has no question named horror",
     );
     const malformed = await run(
-      ["age-rating", "set", "AI1", "--answer", "gambling"],
+      ["age-rating", "set", "AI1", "--answer", "gambling", "--dry-run"],
       provider,
     );
     expect(malformed.exitCode).toBe(1);
@@ -6024,12 +5972,13 @@ describe("age-rating set", () => {
         "gambling=true",
         "--answer",
         "gambling=false",
+        "--dry-run",
       ],
       provider,
     );
     expect(twice.exitCode).toBe(1);
     expect(twice.stderr).toContain("Give each answer once.");
-    const none = await run(["age-rating", "set", "AI1"], provider);
+    const none = await run(["age-rating", "set", "AI1", "--dry-run"], provider);
     expect(none.exitCode).toBe(1);
     expect(none.stderr).toContain("--answer");
     expect(client.patch).not.toHaveBeenCalled();
@@ -6878,10 +6827,10 @@ describe("testflight review", () => {
 });
 
 describe("testflight review submit", () => {
-  it("should check the review details and change nothing without --yes", async () => {
+  it("should check the review details and change nothing with --dry-run", async () => {
     const { client, provider } = betaReviewClient();
     const result = await run(
-      ["testflight", "review", "submit", "B1"],
+      ["testflight", "review", "submit", "B1", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -6901,10 +6850,10 @@ describe("testflight review submit", () => {
     expect(result.stderr).toContain("Dry run: nothing was changed");
   });
 
-  it("should submit the build with --yes", async () => {
+  it("should submit the build", async () => {
     const { client, provider } = betaReviewClient();
     const result = await run(
-      ["testflight", "review", "submit", "B1", "--yes"],
+      ["testflight", "review", "submit", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -6928,7 +6877,7 @@ describe("testflight review submit", () => {
       submission: { betaReviewState: "APPROVED" },
     });
     const result = await run(
-      ["testflight", "review", "submit", "B1", "--yes"],
+      ["testflight", "review", "submit", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -6952,7 +6901,7 @@ describe("testflight review submit", () => {
       },
     });
     const result = await run(
-      ["testflight", "review", "submit", "B1", "--yes"],
+      ["testflight", "review", "submit", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -6967,7 +6916,7 @@ describe("testflight review submit", () => {
       processingState: "PROCESSING",
     });
     const result = await run(
-      ["testflight", "review", "submit", "B1", "--yes"],
+      ["testflight", "review", "submit", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -6978,7 +6927,7 @@ describe("testflight review submit", () => {
   it("should refuse an expired build", async () => {
     const { client, provider } = betaReviewClient({ expired: true });
     const result = await run(
-      ["testflight", "review", "submit", "B1", "--yes"],
+      ["testflight", "review", "submit", "B1"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -7005,9 +6954,9 @@ describe("builds expire", () => {
     return { client, provider: vi.fn<AscClientProvider>(() => client) };
   }
 
-  it("should only show the build without --yes", async () => {
+  it("should only show the build with --dry-run", async () => {
     const { client, provider } = expiring(false);
-    const result = await run(["builds", "expire", "B1"], provider);
+    const result = await run(["builds", "expire", "B1", "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toEqual({
@@ -7023,9 +6972,9 @@ describe("builds expire", () => {
     expect(result.stderr).toContain("Dry run: nothing was changed");
   });
 
-  it("should expire the build with --yes", async () => {
+  it("should expire the build", async () => {
     const { client, provider } = expiring(false);
-    const result = await run(["builds", "expire", "B1", "--yes"], provider);
+    const result = await run(["builds", "expire", "B1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith("/v1/builds/B1", {
       data: { type: "builds", id: "B1", attributes: { expired: true } },
@@ -7040,19 +6989,42 @@ describe("builds expire", () => {
 
   it("should not write when the build is already expired", async () => {
     const { client, provider } = expiring(true);
-    const result = await run(["builds", "expire", "B1", "--yes"], provider);
+    const result = await run(["builds", "expire", "B1"], provider);
     expect(client.patch).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toMatchObject({ changed: false });
   });
 
   it("should reject a build id that is not one path segment", async () => {
     const { client, provider } = expiring(false);
-    const result = await run(
-      ["builds", "expire", "../apps", "--yes"],
-      provider,
-    );
+    const result = await run(["builds", "expire", "../apps"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(client.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("--dry-run", () => {
+  // Commander gives the value to the parent when both define an option, so
+  // the subcommand would write in spite of the flag.
+  it("should not be defined by a parent of a command that takes it", () => {
+    const takesIt = (command: Command) =>
+      command.options.some(({ long }) => long === "--dry-run");
+    const clashes: string[] = [];
+    let writes = 0;
+    const visit = (command: Command, parentTakesIt: boolean) => {
+      if (takesIt(command)) {
+        writes += 1;
+        if (parentTakesIt) clashes.push(command.name());
+      }
+      for (const child of command.commands) {
+        visit(child, parentTakesIt || takesIt(command));
+      }
+    };
+    visit(
+      createProgram(() => Promise.reject(new Error("no client"))),
+      false,
+    );
+    expect(writes).toBeGreaterThan(100);
+    expect(clashes).toEqual([]);
   });
 });

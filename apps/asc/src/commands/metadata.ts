@@ -117,7 +117,7 @@ export const setMetadataInput = z
     whatsNew: text,
     supportUrl: url,
     marketingUrl: url,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => FIELDS.some((field) => input[field] !== undefined), {
     message:
@@ -126,8 +126,8 @@ export const setMetadataInput = z
 
 /**
  * Updates one locale of a version's metadata. Only versions still being
- * prepared, or rejected, accept changes, except promotional text. Without
- * `yes`, shows the current and new values.
+ * prepared, or rejected, accept changes, except promotional text. With
+ * `dryRun`, shows the current and new values.
  */
 export async function setMetadata(
   client: AscClient,
@@ -161,7 +161,7 @@ export async function setMetadata(
     update[field] = input[field];
   }
   const changed = given.filter((field) => current[field] !== update[field]);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "metadata",

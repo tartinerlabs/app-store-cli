@@ -348,7 +348,7 @@ export const uploadInput = z.object({
     .string({ error: "Give the folder to upload with --dir." })
     .trim()
     .min(1, "Give the folder to upload with --dir."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** The localizations an upload places files on, and how errors name them. */
@@ -690,7 +690,7 @@ export async function placeFiles(
  * Uploads a folder of screenshots and app previews to a version: one
  * subfolder per locale, each file placed in the device group its name names
  * or, for a screenshot, the one its pixel size fits. Files are added after
- * those already there, in file name order. Without `yes`, shows where each
+ * those already there, in file name order. With `dryRun`, shows where each
  * file would go.
  */
 export async function uploadScreenshots(
@@ -707,7 +707,7 @@ export async function uploadScreenshots(
     localizations: await listLocalizations(client, input.versionId),
   } as const;
   const { files, skipped } = await planUpload(client, input.dir, target);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "upload",
@@ -753,13 +753,13 @@ export const reorderInput = z.object({
     .refine((ids) => new Set(ids).size === ids.length, {
       message: "Give each placement id once.",
     }),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Sets the display order of one locale's screenshots, or previews, in one
  * device group. The ids must be all of that group's screenshots, or all of
- * its previews. Without `yes`, shows the current and new order.
+ * its previews. With `dryRun`, shows the current and new order.
  */
 export async function reorderScreenshots(
   client: AscClient,
@@ -802,7 +802,7 @@ export async function reorderScreenshots(
   const changes = current.some(
     ({ id }, index) => input.placements[index] !== id,
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "reorder",
@@ -865,12 +865,12 @@ export const deleteInput = z.object({
     .array(placementIdSchema)
     .min(1, "Give at least one placement id from the screenshots command.")
     .max(50),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Removes screenshots and previews from a version that can still be edited.
- * The files stay in the app's asset library. Without `yes`, shows each one
+ * The files stay in the app's asset library. With `dryRun`, shows each one
  * with its version and locale.
  */
 export async function deleteScreenshots(
@@ -936,7 +936,7 @@ export async function deleteScreenshots(
     }
     placements.push({ ...placement, ...parent });
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "delete", placements };
   }
   for (const { id } of placements) {

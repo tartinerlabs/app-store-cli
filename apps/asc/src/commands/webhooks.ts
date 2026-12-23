@@ -227,13 +227,13 @@ export const createWebhookInput = z.object({
   events: eventList,
   enabled: z.boolean().default(true),
   ...secretSource,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Creates a webhook for an app. The signing secret comes from an
  * environment variable or is generated into a new file; it is never
- * printed. Without `yes`, only shows the webhook it would create.
+ * printed. With `dryRun`, only shows the webhook it would create.
  */
 export async function createWebhook(
   client: AscClient,
@@ -249,7 +249,7 @@ export async function createWebhook(
     eventTypes: input.events,
     secret: secret?.source,
   };
-  if (!input.yes || !secret) {
+  if (input.dryRun || !secret) {
     return { dryRun: true, action: "create", webhook };
   }
   const created = await withSecret(secret, (value) =>
@@ -301,7 +301,7 @@ export const setWebhookInput = z
     events: eventList.optional(),
     enabled: z.boolean().optional(),
     ...secretSource,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -319,7 +319,7 @@ export const setWebhookInput = z
 
 /**
  * Changes a webhook's name, URL, events, enabled state or signing secret;
- * --event replaces the list. Without `yes`, only shows the webhook and the change.
+ * --event replaces the list. With `dryRun`, only shows the webhook and the change.
  */
 export async function setWebhook(
   client: AscClient,
@@ -339,7 +339,7 @@ export async function setWebhook(
       ...attributes,
       ...(secret ? { secret: secret.source } : {}),
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "set", webhook, change };
     }
     const updated = await withSecret(secret, (value) =>
@@ -368,17 +368,17 @@ export async function setWebhook(
 
 export const webhookActionInput = z.object({
   webhookId: webhookIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Deletes a webhook; App Store Connect stops calling its URL. Without `yes`, only shows it. */
+/** Deletes a webhook; App Store Connect stops calling its URL. With `dryRun`, only shows it. */
 export async function deleteWebhook(
   client: AscClient,
   input: z.output<typeof webhookActionInput>,
 ) {
   return withRoleHint(async () => {
     const webhook = await readWebhook(client, input.webhookId);
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "delete", webhook };
     }
     await client.delete(`/v1/webhooks/${input.webhookId}`);
@@ -386,14 +386,14 @@ export async function deleteWebhook(
   });
 }
 
-/** Sends a test event to a webhook's URL. Without `yes`, only shows the webhook. */
+/** Sends a test event to a webhook's URL. With `dryRun`, only shows the webhook. */
 export async function pingWebhook(
   client: AscClient,
   input: z.output<typeof webhookActionInput>,
 ) {
   return withRoleHint(async () => {
     const webhook = await readWebhook(client, input.webhookId);
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "ping", webhook };
     }
     const created = await client.post<{ data?: AscResource } | undefined>(
@@ -509,7 +509,7 @@ export async function listDeliveries(
 
 export const redeliverInput = z.object({
   deliveryId: idSchema("webhooks deliveries"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -520,7 +520,7 @@ export async function redeliver(
   client: AscClient,
   input: z.output<typeof redeliverInput>,
 ) {
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "redeliver", deliveryId: input.deliveryId };
   }
   const created = await withRoleHint(() =>

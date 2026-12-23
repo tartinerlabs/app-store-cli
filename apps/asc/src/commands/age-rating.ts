@@ -67,7 +67,7 @@ export const setAgeRatingInput = z.object({
         answers.length,
       { message: "Give each answer once." },
     ),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -75,7 +75,7 @@ export const setAgeRatingInput = z.object({
  * being prepared or rejected accepts changes. Names must be ones the API
  * returns for the declaration; a value is sent as a boolean when the current
  * answer is one (or is unset and the value is true or false), otherwise as
- * text, and Apple checks it. Without `yes`, shows the current and new answers.
+ * text, and Apple checks it. With `dryRun`, shows the current and new answers.
  */
 export async function setAgeRating(
   client: AscClient,
@@ -113,7 +113,7 @@ export async function setAgeRating(
   const changed = Object.keys(update).filter(
     (name) => current[name] !== update[name],
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "age-rating",

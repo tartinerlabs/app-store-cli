@@ -18,7 +18,7 @@ import { missingReviewDetails, readReviewDetail } from "./review-details.ts";
  * Release steps for an App Store version: attach a build, submit it for
  * review, cancel that review, release it, and pause, resume or complete its
  * phased release. Each re-reads the version first and refuses when its state
- * does not allow the step; without `yes` it only shows what it would do.
+ * does not allow the step; with `dryRun` it only shows what it would do.
  */
 
 const versionIdSchema = idSchema("versions");
@@ -138,7 +138,7 @@ async function write<T>(send: () => Promise<T>): Promise<T> {
 export const attachBuildInput = z.object({
   versionId: versionIdSchema,
   buildId: idSchema("builds"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -209,7 +209,7 @@ export async function attachBuild(
     build,
     changes,
   };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
   if (changes) {
     await write(() =>
       client.patch(
@@ -338,7 +338,7 @@ export async function missingAccessibilityAnswers(
 export const submitVersionInput = z.object({
   versionId: versionIdSchema,
   withDraftItems: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -434,7 +434,7 @@ export async function submitVersion(
     { allowOthers: input.withDraftItems, allowFlag: "--with-draft-items" },
   );
   const base = { action: "submit", ...summary(version), build };
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       ...base,
@@ -453,7 +453,7 @@ export async function submitVersion(
 
 export const cancelReviewInput = z.object({
   versionId: versionIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -498,7 +498,7 @@ export async function cancelReview(
     );
   }
   const base = { action: "cancel-review", ...summary(version), submission };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
   const canceled = await write(() =>
     client.patch<{ data?: AscResource<{ state?: string }> }>(
       `/v1/reviewSubmissions/${submission.id}`,
@@ -521,7 +521,7 @@ export async function cancelReview(
 
 export const releaseVersionInput = z.object({
   versionId: versionIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Releases a version that App Review approved and that waits for the developer to release it. */
@@ -540,7 +540,7 @@ export async function releaseVersion(
     ...summary(version),
     phasedRelease: version.phasedRelease,
   };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
   await write(() =>
     client.post("/v1/appStoreVersionReleaseRequests", {
       data: {
@@ -571,7 +571,7 @@ export const PHASED_RELEASE_ACTIONS = Object.keys(PHASED_ACTIONS) as [
 export const phasedReleaseInput = z.object({
   versionId: versionIdSchema,
   action: z.enum(PHASED_RELEASE_ACTIONS),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -601,7 +601,7 @@ export async function setPhasedRelease(
     phasedRelease: phased,
     newState: to,
   };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
   await write(() =>
     client.patch(`/v1/appStoreVersionPhasedReleases/${phased.id}`, {
       data: {

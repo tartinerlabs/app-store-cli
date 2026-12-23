@@ -158,6 +158,7 @@ describe("notarize submit", () => {
     const result = await run(
       ["notarize", "submit", await software()],
       provider,
+      fakes(),
     );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
@@ -166,11 +167,11 @@ describe("notarize submit", () => {
     expect(client.get).not.toHaveBeenCalled();
   });
 
-  it("should print the file's name, size and SHA-256 without --yes", async () => {
+  it("should print the file's name, size and SHA-256 with --dry-run", async () => {
     const { client, provider } = notaryClient();
     const upload = vi.fn<S3Uploader>(async () => {});
     const result = await run(
-      [...TEAM, "notarize", "submit", await software()],
+      [...TEAM, "notarize", "submit", await software(), "--dry-run"],
       provider,
       fakes(upload),
     );
@@ -189,12 +190,12 @@ describe("notarize submit", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it("should create the submission, upload to Apple's bucket and print the status with --yes", async () => {
+  it("should create the submission, upload to Apple's bucket and print the status", async () => {
     const { client, provider } = notaryClient();
     const upload = vi.fn<S3Uploader>(async () => {});
     const file = await software();
     const result = await run(
-      [...TEAM, "notarize", "submit", file, "--yes"],
+      [...TEAM, "notarize", "submit", file],
       provider,
       fakes(upload),
     );
@@ -228,7 +229,7 @@ describe("notarize submit", () => {
   it("should wait until Apple finishes, and exit 1 when the file is Invalid", async () => {
     const accepted = notaryClient(["In Progress", "In Progress", "Accepted"]);
     let result = await run(
-      [...TEAM, "notarize", "submit", await software(), "--yes", "--wait"],
+      [...TEAM, "notarize", "submit", await software(), "--wait"],
       accepted.provider,
       fakes(),
     );
@@ -239,7 +240,7 @@ describe("notarize submit", () => {
     vi.mocked(console.log).mockClear();
     const invalid = notaryClient(["Invalid"]);
     result = await run(
-      [...TEAM, "notarize", "submit", await software(), "--yes", "--wait"],
+      [...TEAM, "notarize", "submit", await software(), "--wait"],
       invalid.provider,
       fakes(),
     );
@@ -256,7 +257,6 @@ describe("notarize submit", () => {
         "notarize",
         "submit",
         await software(),
-        "--yes",
         "--wait",
         "--timeout",
         "1",
@@ -281,7 +281,7 @@ describe("notarize submit", () => {
       Promise.reject(new TypeError("fetch failed")),
     );
     const result = await run(
-      [...TEAM, "notarize", "submit", await software(), "--yes"],
+      [...TEAM, "notarize", "submit", await software()],
       provider,
       fakes(upload),
     );
@@ -293,7 +293,7 @@ describe("notarize submit", () => {
   it("should refuse a file the notary service does not take", async () => {
     const { client, provider } = notaryClient();
     const result = await run(
-      [...TEAM, "notarize", "submit", await software("App.ipa"), "--yes"],
+      [...TEAM, "notarize", "submit", await software("App.ipa")],
       provider,
       fakes(),
     );
@@ -306,7 +306,7 @@ describe("notarize submit", () => {
     const { client, provider } = notaryClient();
     vi.mocked(client.post).mockRejectedValueOnce(new AscApiError(403, {}));
     const result = await run(
-      [...TEAM, "notarize", "submit", await software(), "--yes"],
+      [...TEAM, "notarize", "submit", await software()],
       provider,
       fakes(),
     );

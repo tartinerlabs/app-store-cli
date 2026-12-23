@@ -178,11 +178,11 @@ export const uploadBackgroundAssetInput = z.object({
     .trim()
     .min(1, "Give the asset pack archive with --file."),
   manifest: z.string().trim().min(1).optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
- * Uploads a new version of an asset pack. Without `yes`, checks the files
+ * Uploads a new version of an asset pack. With `dryRun`, checks the files
  * and the pack and shows what would be uploaded.
  */
 export async function uploadBackgroundAsset(
@@ -225,7 +225,7 @@ export async function uploadBackgroundAsset(
       fileSize,
     })),
   };
-  if (!input.yes) return { dryRun: true, action: "upload", ...planned };
+  if (input.dryRun) return { dryRun: true, action: "upload", ...planned };
 
   const { data: version } = await client.post<{
     data: AscResource<VersionAttributes>;

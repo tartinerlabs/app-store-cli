@@ -200,7 +200,7 @@ export const setReviewDetailsInput = z
       .min(1, "The demo account password must not be empty.")
       .optional(),
     notes: text,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -258,7 +258,7 @@ export async function setReviewDetails(
       ...(password === undefined ? {} : { demoAccountPassword: HIDDEN }),
     },
   };
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   const attributes = {
@@ -297,7 +297,7 @@ export async function setReviewDetails(
 export const attachInput = z.object({
   versionId: versionIdSchema,
   file: z.string().min(1),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -327,7 +327,7 @@ export async function attachReviewFile(
     reviewDetailId: detail?.id ?? null,
     file: { fileName, fileSize },
   };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
 
   let detailId = detail?.id;
   if (!detailId) {
@@ -400,7 +400,7 @@ export async function attachReviewFile(
 
 export const detachInput = z.object({
   attachmentId: idSchema("review-details"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Removes an App Review attachment from a version being prepared or rejected. */
@@ -443,7 +443,7 @@ export async function detachReviewFile(
     version,
     attachment: shapeAttachment(attachment),
   };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
   await client.delete(`/v1/appStoreReviewAttachments/${input.attachmentId}`);
   return { dryRun: false, ...base };
 }

@@ -487,7 +487,7 @@ const certificateFiles = {
   keyOut: outputPath("--key-out"),
   certOut: outputPath("--cert-out"),
   commonName: z.string().trim().min(1).max(64).default("App Store Connect CLI"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 };
 
 export const createCertificateInput = z.object({
@@ -601,7 +601,7 @@ async function checkCertificateFiles(input: {
 /**
  * Creates a signing certificate from a new RSA 2048 key: the key goes to
  * --key-out (PKCS#8 PEM, mode 600), the certificate to --cert-out (DER, as
- * Apple's .cer). Without `yes`, lists the certificates of that type instead.
+ * Apple's .cer). With `dryRun`, lists the certificates of that type instead.
  */
 export async function createCertificate(
   client: AscClient,
@@ -609,7 +609,7 @@ export async function createCertificate(
 ) {
   return provisioning(async () => {
     const files = await checkCertificateFiles(input);
-    if (!input.yes) {
+    if (input.dryRun) {
       const existing = await client.get<Collection<CertificateAttributes>>(
         "/v1/certificates",
         { "filter[certificateType]": input.type, limit: 200 },
@@ -653,7 +653,7 @@ export async function renewCertificate(
         "App Store Connect did not return the certificate's type.",
       );
     }
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "renew-certificate",
@@ -679,7 +679,7 @@ export async function renewCertificate(
 
 export const revokeCertificateInput = z.object({
   certificateId: certificateIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Profiles that include a certificate, which revoking it makes invalid. */
@@ -726,7 +726,7 @@ async function profilesUsing(client: AscClient, certificateId: string) {
 
 /**
  * Revokes a certificate. Every profile that includes it becomes invalid, so
- * the dry run (without `yes`) lists them.
+ * the dry run lists them.
  */
 export async function revokeCertificate(
   client: AscClient,
@@ -735,7 +735,7 @@ export async function revokeCertificate(
   return provisioning(async () => {
     const certificate = await readCertificate(client, input.certificateId);
     const affectedProfiles = await profilesUsing(client, input.certificateId);
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "revoke-certificate",
@@ -774,7 +774,7 @@ export const createProfileInput = z.object({
     ),
   device: ids(deviceIdSchema),
   out: outputPath("--out"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export const renewProfileInput = z.object({
@@ -782,7 +782,7 @@ export const renewProfileInput = z.object({
   certificate: ids(certificateIdSchema),
   device: ids(deviceIdSchema),
   out: outputPath("--out"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export interface ProfilePlan {
@@ -858,7 +858,7 @@ async function issueProfile(client: AscClient, plan: ProfilePlan, out: string) {
 
 /**
  * Creates a provisioning profile for a bundle ID, certificates and (for
- * development and ad hoc) devices, and writes it to --out. Without `yes`,
+ * development and ad hoc) devices, and writes it to --out. With `dryRun`,
  * only shows what would be created.
  */
 export async function createProfile(
@@ -875,7 +875,7 @@ export async function createProfile(
       devices: input.device ?? [],
     };
     checkDevices(plan);
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "create-profile", profile: plan, out };
     }
     const profile = await issueProfile(client, plan, out);
@@ -954,7 +954,7 @@ export async function renewProfile(
       state: old.profileState,
       expirationDate: old.expirationDate,
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "renew-profile",
@@ -980,10 +980,10 @@ export async function renewProfile(
 
 export const deleteProfileInput = z.object({
   profileId: profileIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Deletes a provisioning profile. Without `yes`, only shows which one. */
+/** Deletes a provisioning profile. With `dryRun`, only shows which one. */
 export async function deleteProfile(
   client: AscClient,
   input: z.output<typeof deleteProfileInput>,
@@ -994,7 +994,7 @@ export async function deleteProfile(
       PROFILE_QUERY,
     );
     const profile = shapeProfile(response.data, response.included);
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "delete-profile",
@@ -1092,10 +1092,10 @@ export const createBundleIdInput = z.object({
   platform: z.enum(BUNDLE_ID_PLATFORMS, {
     error: `Give --platform, one of ${BUNDLE_ID_PLATFORMS.join(", ")}.`,
   }),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Registers a bundle ID. Without `yes`, shows whether the identifier is taken. */
+/** Registers a bundle ID. With `dryRun`, shows whether the identifier is taken. */
 export async function createBundleId(
   client: AscClient,
   input: z.output<typeof createBundleIdInput>,
@@ -1119,7 +1119,7 @@ export async function createBundleId(
       name: input.name,
       platform: input.platform,
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "create-bundle-id", bundleId };
     }
     const created = await client.post<Single<BundleIdAttributes>>(
@@ -1180,7 +1180,7 @@ export const enableCapabilityInput = z.object({
         ),
     )
     .optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Groups KEY=OPTION pairs into Apple's CapabilitySetting list. */
@@ -1197,7 +1197,7 @@ function capabilitySettings(pairs: string[] | undefined) {
   }));
 }
 
-/** Turns on a capability for a bundle ID. Without `yes`, prints the current ones. */
+/** Turns on a capability for a bundle ID. With `dryRun`, prints the current ones. */
 export async function enableCapability(
   client: AscClient,
   input: z.output<typeof enableCapabilityInput>,
@@ -1210,7 +1210,7 @@ export async function enableCapability(
       );
     }
     const settings = capabilitySettings(input.setting);
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "enable-capability",
@@ -1249,10 +1249,10 @@ export async function enableCapability(
 export const disableCapabilityInput = z.object({
   bundleIdId: bundleIdIdSchema,
   capability: capabilitySchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Turns off a capability. Without `yes`, prints the capability. */
+/** Turns off a capability. With `dryRun`, prints the capability. */
 export async function disableCapability(
   client: AscClient,
   input: z.output<typeof disableCapabilityInput>,
@@ -1265,7 +1265,7 @@ export async function disableCapability(
         `${input.capability} is not enabled for bundle ID ${input.bundleIdId}. Nothing was changed.`,
       );
     }
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "disable-capability",
@@ -1301,7 +1301,7 @@ export const registerDevicesInput = z.object({
   udid: udidSchema.optional(),
   platform: z.enum(BUNDLE_ID_PLATFORMS).default("IOS"),
   file: z.string().trim().min(1).optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Apple's device upload file uses `ios` and `mac`; this also takes the API's names. */
@@ -1372,7 +1372,7 @@ async function allDevices(client: AscClient) {
 
 /**
  * Registers one device (--name, --udid) or every device in --file, skipping
- * UDIDs already registered. Without `yes`, prints what it would register.
+ * UDIDs already registered. With `dryRun`, prints what it would register.
  */
 export async function registerDevices(
   client: AscClient,
@@ -1425,7 +1425,7 @@ export async function registerDevices(
     const toRegister = wanted.filter(
       (device) => !registered.has(device.udid.toLowerCase()),
     );
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "register-devices",

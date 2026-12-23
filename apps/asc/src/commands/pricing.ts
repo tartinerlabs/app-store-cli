@@ -369,13 +369,13 @@ export const setPricingInput = z.object({
   override: overridesSchema,
   startDate: dateSchema.optional(),
   dropScheduled: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Replaces an app's price schedule: the base territory's price (Apple
  * derives every other territory's from it) and any territories priced by
- * hand, from a start date or now. Without `yes`, shows the current manual
+ * hand, from a start date or now. With `dryRun`, shows the current manual
  * prices and the planned ones, with the price point each price matched.
  */
 export async function setPricing(
@@ -427,7 +427,7 @@ export async function setPricing(
     currentManualPrices: existing,
     newManualPrices: planned,
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   await client.post("/v1/appPriceSchedules", {
     data: {
       type: "appPriceSchedules",

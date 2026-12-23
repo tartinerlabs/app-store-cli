@@ -293,10 +293,10 @@ function noWrites(client: AscClient) {
 }
 
 describe("versions attach-build", () => {
-  it("should only show the current and new build without --yes", async () => {
+  it("should only show the current and new build with --dry-run", async () => {
     const { client, provider } = releaseClient();
     const result = await run(
-      ["versions", "attach-build", "V1", "B2"],
+      ["versions", "attach-build", "V1", "B2", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -316,11 +316,11 @@ describe("versions attach-build", () => {
     );
   });
 
-  it("should attach the build with --yes whatever the PATCH returns", async () => {
+  it("should attach the build whatever the PATCH returns", async () => {
     const { client, provider } = releaseClient();
     vi.mocked(client.patch).mockResolvedValueOnce(undefined);
     const result = await run(
-      ["versions", "attach-build", "V1", "B2", "--yes"],
+      ["versions", "attach-build", "V1", "B2"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -345,7 +345,7 @@ describe("versions attach-build", () => {
   ])("should refuse build %o", async (otherBuild, message) => {
     const { client, provider } = releaseClient({ otherBuild });
     const result = await run(
-      ["versions", "attach-build", "V1", "B2", "--yes"],
+      ["versions", "attach-build", "V1", "B2"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -357,7 +357,7 @@ describe("versions attach-build", () => {
   it("should refuse a version that is no longer editable", async () => {
     const { client, provider } = releaseClient({ state: "IN_REVIEW" });
     const result = await run(
-      ["versions", "attach-build", "V1", "B2", "--yes"],
+      ["versions", "attach-build", "V1", "B2"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -367,9 +367,12 @@ describe("versions attach-build", () => {
 });
 
 describe("versions submit", () => {
-  it("should only show the version and submission without --yes", async () => {
+  it("should only show the version and submission with --dry-run", async () => {
     const { client, provider } = releaseClient();
-    const result = await run(["versions", "submit", "V1"], provider);
+    const result = await run(
+      ["versions", "submit", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     noWrites(client);
     expect(JSON.parse(result.stdout)).toEqual(
@@ -393,14 +396,17 @@ describe("versions submit", () => {
         gracRatingClassificationNumber: null,
       },
     });
-    const result = await run(["versions", "submit", "V1"], provider);
+    const result = await run(
+      ["versions", "submit", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     expect(result.stderr).not.toContain("gracRatingClassificationNumber");
   });
 
-  it("should create a submission, add the version and submit it with --yes", async () => {
+  it("should create a submission, add the version and submit it", async () => {
     const { client, provider } = releaseClient();
-    const result = await run(["versions", "submit", "V1", "--yes"], provider);
+    const result = await run(["versions", "submit", "V1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissions", {
       data: {
@@ -438,7 +444,7 @@ describe("versions submit", () => {
     const { client, provider } = releaseClient({
       drafts: [{ id: "RS5", items: ["E1"] }],
     });
-    const result = await run(["versions", "submit", "V1", "--yes"], provider);
+    const result = await run(["versions", "submit", "V1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("1 other item(s)");
     noWrites(client);
@@ -448,7 +454,10 @@ describe("versions submit", () => {
     const { client, provider } = releaseClient({
       drafts: [{ id: "RS5", platform: null, items: ["IAP1", "E1"] }],
     });
-    const result = await run(["versions", "submit", "V1"], provider);
+    const result = await run(
+      ["versions", "submit", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "review submission RS5 (no platform yet) is being prepared with 2 other item(s)",
@@ -463,17 +472,20 @@ describe("versions submit", () => {
     const { provider } = releaseClient({
       drafts: [{ id: "RS5", platform: "IOS", items: ["E1"] }],
     });
-    const result = await run(["versions", "submit", "V1"], provider);
+    const result = await run(
+      ["versions", "submit", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("review submission RS5 (IOS)");
   });
 
-  it("should list the draft's other items with --with-draft-items and no --yes", async () => {
+  it("should list the draft's other items with --with-draft-items and --dry-run", async () => {
     const { client, provider } = releaseClient({
       drafts: [{ id: "RS5", platform: null, items: ["IAP1"] }],
     });
     const result = await run(
-      ["versions", "submit", "V1", "--with-draft-items"],
+      ["versions", "submit", "V1", "--with-draft-items", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -488,12 +500,12 @@ describe("versions submit", () => {
     );
   });
 
-  it("should add the version to the draft and submit it all with --with-draft-items --yes", async () => {
+  it("should add the version to the draft and submit it all with --with-draft-items", async () => {
     const { client, provider } = releaseClient({
       drafts: [{ id: "RS5", platform: null, items: ["IAP1"] }],
     });
     const result = await run(
-      ["versions", "submit", "V1", "--with-draft-items", "--yes"],
+      ["versions", "submit", "V1", "--with-draft-items"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -526,7 +538,7 @@ describe("versions submit", () => {
         { id: "RS5", platform: "IOS", items: ["V1"] },
       ],
     });
-    const result = await run(["versions", "submit", "V1", "--yes"], provider);
+    const result = await run(["versions", "submit", "V1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(client.patch).toHaveBeenCalledWith(
@@ -547,7 +559,7 @@ describe("versions submit", () => {
       ],
     });
     const result = await run(
-      ["versions", "submit", "V1", "--with-draft-items", "--yes"],
+      ["versions", "submit", "V1", "--with-draft-items"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -560,7 +572,7 @@ describe("versions submit", () => {
     const { client, provider } = releaseClient({
       drafts: [{ id: "RS5", platform: "IOS", items: ["V1"] }],
     });
-    await run(["versions", "submit", "V1"], provider);
+    await run(["versions", "submit", "V1", "--dry-run"], provider);
     const relationships = [
       "appStoreVersion",
       "appCustomProductPageVersion",
@@ -591,7 +603,7 @@ describe("versions submit", () => {
       drafts: [{ id: "RS5", platform: "IOS", items: ["IAP1", "V1"] }],
     });
     const result = await run(
-      ["versions", "submit", "V1", "--with-draft-items", "--yes"],
+      ["versions", "submit", "V1", "--with-draft-items"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -647,7 +659,7 @@ describe("versions submit", () => {
     ],
   ] as [Setup, string][])("should refuse %o", async (setup, message) => {
     const { client, provider } = releaseClient(setup);
-    const result = await run(["versions", "submit", "V1", "--yes"], provider);
+    const result = await run(["versions", "submit", "V1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(message);
     noWrites(client);
@@ -656,7 +668,7 @@ describe("versions submit", () => {
   it("should name the role when Apple refuses the write", async () => {
     const { client, provider } = releaseClient();
     vi.mocked(client.post).mockRejectedValue(new AscApiError(403, {}));
-    const result = await run(["versions", "submit", "V1", "--yes"], provider);
+    const result = await run(["versions", "submit", "V1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[permission]");
     expect(result.stderr).toContain("Admin or App Manager role");
@@ -664,12 +676,15 @@ describe("versions submit", () => {
 });
 
 describe("versions cancel-review", () => {
-  it("should only show the submission without --yes", async () => {
+  it("should only show the submission with --dry-run", async () => {
     const { client, provider } = releaseClient({
       state: "WAITING_FOR_REVIEW",
       submissions: [{ id: "RS1", state: "WAITING_FOR_REVIEW", items: ["V1"] }],
     });
-    const result = await run(["versions", "cancel-review", "V1"], provider);
+    const result = await run(
+      ["versions", "cancel-review", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     noWrites(client);
     expect(JSON.parse(result.stdout)).toEqual(
@@ -686,15 +701,12 @@ describe("versions cancel-review", () => {
     );
   });
 
-  it("should cancel the submission with --yes", async () => {
+  it("should cancel the submission", async () => {
     const { client, provider } = releaseClient({
       state: "IN_REVIEW",
       submissions: [{ id: "RS1", state: "IN_REVIEW", items: ["V1"] }],
     });
-    const result = await run(
-      ["versions", "cancel-review", "V1", "--yes"],
-      provider,
-    );
+    const result = await run(["versions", "cancel-review", "V1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.patch).toHaveBeenCalledWith("/v1/reviewSubmissions/RS1", {
       data: {
@@ -742,10 +754,7 @@ describe("versions cancel-review", () => {
     "should refuse %o",
     async (setup, kind, message) => {
       const { client, provider } = releaseClient(setup);
-      const result = await run(
-        ["versions", "cancel-review", "V1", "--yes"],
-        provider,
-      );
+      const result = await run(["versions", "cancel-review", "V1"], provider);
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain(kind);
       expect(result.stderr).toContain(message);
@@ -755,11 +764,14 @@ describe("versions cancel-review", () => {
 });
 
 describe("versions release", () => {
-  it("should only show the version without --yes", async () => {
+  it("should only show the version with --dry-run", async () => {
     const { client, provider } = releaseClient({
       state: "PENDING_DEVELOPER_RELEASE",
     });
-    const result = await run(["versions", "release", "V1"], provider);
+    const result = await run(
+      ["versions", "release", "V1", "--dry-run"],
+      provider,
+    );
     expect(result.exitCode).toBe(0);
     noWrites(client);
     expect(JSON.parse(result.stdout)).toEqual(
@@ -772,11 +784,11 @@ describe("versions release", () => {
     );
   });
 
-  it("should request the release with --yes", async () => {
+  it("should request the release", async () => {
     const { client, provider } = releaseClient({
       state: "PENDING_DEVELOPER_RELEASE",
     });
-    const result = await run(["versions", "release", "V1", "--yes"], provider);
+    const result = await run(["versions", "release", "V1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith(
       "/v1/appStoreVersionReleaseRequests",
@@ -793,7 +805,7 @@ describe("versions release", () => {
 
   it("should refuse a version that is not pending developer release", async () => {
     const { client, provider } = releaseClient({ state: "IN_REVIEW" });
-    const result = await run(["versions", "release", "V1", "--yes"], provider);
+    const result = await run(["versions", "release", "V1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "only a version that is PENDING_DEVELOPER_RELEASE",
@@ -807,35 +819,32 @@ describe("versions phased-release", () => {
     ["pause", "ACTIVE", "PAUSED"],
     ["resume", "PAUSED", "ACTIVE"],
     ["complete", "PAUSED", "COMPLETE"],
-  ])(
-    "should %s a phased release that is %s with --yes",
-    async (action, from, to) => {
-      const { client, provider } = releaseClient({
-        state: "READY_FOR_DISTRIBUTION",
-        phasedState: from,
-      });
-      const result = await run(
-        ["versions", "phased-release", "V1", action, "--yes"],
-        provider,
-      );
-      expect(result.exitCode).toBe(0);
-      expect(client.patch).toHaveBeenCalledWith(
-        "/v1/appStoreVersionPhasedReleases/PR1",
-        {
-          data: {
-            type: "appStoreVersionPhasedReleases",
-            id: "PR1",
-            attributes: { phasedReleaseState: to },
-          },
+  ])("should %s a phased release that is %s", async (action, from, to) => {
+    const { client, provider } = releaseClient({
+      state: "READY_FOR_DISTRIBUTION",
+      phasedState: from,
+    });
+    const result = await run(
+      ["versions", "phased-release", "V1", action],
+      provider,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(client.patch).toHaveBeenCalledWith(
+      "/v1/appStoreVersionPhasedReleases/PR1",
+      {
+        data: {
+          type: "appStoreVersionPhasedReleases",
+          id: "PR1",
+          attributes: { phasedReleaseState: to },
         },
-      );
-    },
-  );
+      },
+    );
+  });
 
-  it("should only show the phased release without --yes", async () => {
+  it("should only show the phased release with --dry-run", async () => {
     const { client, provider } = releaseClient({ phasedState: "ACTIVE" });
     const result = await run(
-      ["versions", "phased-release", "V1", "pause"],
+      ["versions", "phased-release", "V1", "pause", "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -856,7 +865,7 @@ describe("versions phased-release", () => {
   it("should refuse an action the state does not allow", async () => {
     const { client, provider } = releaseClient({ phasedState: "PAUSED" });
     const result = await run(
-      ["versions", "phased-release", "V1", "pause", "--yes"],
+      ["versions", "phased-release", "V1", "pause"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -867,7 +876,7 @@ describe("versions phased-release", () => {
   it("should refuse a version without a phased release", async () => {
     const { client, provider } = releaseClient();
     const result = await run(
-      ["versions", "phased-release", "V1", "complete", "--yes"],
+      ["versions", "phased-release", "V1", "complete"],
       provider,
     );
     expect(result.exitCode).toBe(1);

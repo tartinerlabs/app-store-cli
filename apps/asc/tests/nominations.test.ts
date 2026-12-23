@@ -186,7 +186,7 @@ describe("nominations", () => {
     expect(client.get).not.toHaveBeenCalled();
   });
 
-  it("should print the planned nomination without --yes", async () => {
+  it("should print the planned nomination with --dry-run", async () => {
     const { client, provider } = routed({
       "/v1/apps/123": {
         data: { type: "apps", id: "123", attributes: { name: "Game" } },
@@ -206,6 +206,7 @@ describe("nominations", () => {
         "Our first game",
         "--publish-date",
         "2999-01-01T00:00:00Z",
+        "--dry-run",
       ],
       provider,
     );
@@ -249,7 +250,6 @@ describe("nominations", () => {
         "E1",
         "--pre-order",
         "false",
-        "--yes",
       ],
       provider,
     );
@@ -282,7 +282,15 @@ describe("nominations", () => {
   it("should refuse a create without its required fields", async () => {
     const { client, provider } = routed({});
     const { exitCode, stderr } = await run(
-      ["nominations", "create", "--app", "123", "--type", "APP_LAUNCH"],
+      [
+        "nominations",
+        "create",
+        "--app",
+        "123",
+        "--type",
+        "APP_LAUNCH",
+        "--dry-run",
+      ],
       provider,
     );
     expect(exitCode).toBe(1);
@@ -302,7 +310,6 @@ describe("nominations", () => {
         "Winter update",
         "--description",
         "New levels and a boss",
-        "--yes",
       ],
       provider,
     );
@@ -327,11 +334,11 @@ describe("nominations", () => {
       run(["nominations", "set", "N1", ...flags], provider);
     const same = ["--publish-date", "2999-01-01T00:00:00Z"];
     const sameEnd = ["--publish-end-date", "2999-02-01T08:00:00+08:00"];
-    expect(JSON.parse((await set(...same, ...sameEnd)).stdout).changes).toBe(
-      false,
-    );
+    expect(
+      JSON.parse((await set(...same, ...sameEnd, "--dry-run")).stdout).changes,
+    ).toBe(false);
     vi.mocked(console.log).mockClear();
-    const kept = await set(...same, ...sameEnd, "--yes");
+    const kept = await set(...same, ...sameEnd);
     expect(JSON.parse(kept.stdout).changed).toEqual([]);
     expect(client.patch).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
@@ -339,7 +346,6 @@ describe("nominations", () => {
       "--publish-date",
       "2999-01-01T00:00:01Z",
       ...sameEnd,
-      "--yes",
     );
     expect(JSON.parse(moved.stdout).changed).toEqual(["publishStartDate"]);
   });
@@ -353,7 +359,6 @@ describe("nominations", () => {
         "N1",
         "--publish-end-date",
         "2999-02-01T00:00:00Z",
-        "--yes",
       ],
       provider,
     );
@@ -365,7 +370,7 @@ describe("nominations", () => {
       "/v1/nominations/N1": nomination("SUBMITTED"),
     });
     const { exitCode, stderr } = await run(
-      ["nominations", "set", "N1", "--name", "New", "--yes"],
+      ["nominations", "set", "N1", "--name", "New"],
       provider,
     );
     expect(exitCode).toBe(1);
@@ -376,7 +381,7 @@ describe("nominations", () => {
   it("should submit a draft", async () => {
     const { client, provider } = routed({ "/v1/nominations/N1": nomination() });
     const { exitCode, stdout } = await run(
-      ["nominations", "submit", "N1", "--yes"],
+      ["nominations", "submit", "N1"],
       provider,
     );
     expect(exitCode).toBe(0);
@@ -394,7 +399,7 @@ describe("nominations", () => {
       "/v1/nominations/N1": nomination("DRAFT", "2000-01-01T00:00:00Z"),
     });
     const { exitCode, stderr } = await run(
-      ["nominations", "submit", "N1", "--yes"],
+      ["nominations", "submit", "N1"],
       provider,
     );
     expect(exitCode).toBe(1);

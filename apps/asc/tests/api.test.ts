@@ -168,12 +168,12 @@ describe("api", () => {
     expect(client.get).toHaveBeenCalledTimes(1);
   });
 
-  it("should change nothing without --yes, then send the body with it", async () => {
+  it("should change nothing with --dry-run, then send the body without it", async () => {
     const body = { data: { type: "apps", id: "1", attributes: {} } };
     const file = await bodyFile(JSON.stringify(body));
     const { client, provider } = mockClient();
     let result = await run(
-      ["api", "PATCH", "/v1/apps/1", "--body", file],
+      ["api", "PATCH", "/v1/apps/1", "--body", file, "--dry-run"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -186,7 +186,7 @@ describe("api", () => {
 
     vi.mocked(console.log).mockClear();
     result = await run(
-      ["api", "PATCH", "/v1/apps/1", "--body", file, "--yes"],
+      ["api", "PATCH", "/v1/apps/1", "--body", file],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -196,10 +196,7 @@ describe("api", () => {
 
   it("should DELETE without a body and print null for Apple's 204", async () => {
     const { client, provider } = mockClient();
-    const result = await run(
-      ["api", "DELETE", "/v1/betaTesters/T1", "--yes"],
-      provider,
-    );
+    const result = await run(["api", "DELETE", "/v1/betaTesters/T1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.delete).toHaveBeenCalledWith("/v1/betaTesters/T1", undefined);
     expect(JSON.parse(result.stdout).response).toBeNull();
@@ -207,13 +204,13 @@ describe("api", () => {
 
   it("should refuse a write without a body, a body that is not JSON, and --paginate on a write", async () => {
     const cases: [string[], string][] = [
-      [["api", "POST", "/v1/apps", "--yes"], "needs a JSON body"],
+      [["api", "POST", "/v1/apps"], "needs a JSON body"],
       [
-        ["api", "POST", "/v1/apps", "--body", await bodyFile("{"), "--yes"],
+        ["api", "POST", "/v1/apps", "--body", await bodyFile("{")],
         "not valid JSON",
       ],
       [
-        ["api", "DELETE", "/v1/apps/1", "--paginate", "--yes"],
+        ["api", "DELETE", "/v1/apps/1", "--paginate"],
         "only follows pages of a GET",
       ],
       [["api", "GET", "/v1/apps", "--query", "limit"], "not key=value"],

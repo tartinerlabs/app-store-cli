@@ -195,7 +195,7 @@ export const setWorkflowInput = z
       .optional(),
     isEnabled: z.boolean().optional(),
     clean: z.boolean().optional(),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) => WORKFLOW_FIELDS.some((field) => input[field] !== undefined),
@@ -207,7 +207,7 @@ export const setWorkflowInput = z
 
 /**
  * Changes a workflow's name, description, project or workspace path, whether
- * it is enabled and whether its builds are clean. Without `yes`, shows the
+ * it is enabled and whether its builds are clean. With `dryRun`, shows the
  * current and new values.
  */
 export async function setWorkflow(
@@ -235,7 +235,7 @@ export async function setWorkflow(
       name: data.attributes?.name,
       isLockedForEditing: data.attributes?.isLockedForEditing,
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "set",
@@ -716,7 +716,7 @@ export const startInput = z
     tag: z.string().trim().min(1).max(250).optional(),
     pullRequest: z.coerce.number().int().min(1).optional(),
     clean: z.boolean().default(false),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -728,7 +728,7 @@ export const startInput = z
 
 /**
  * Starts a workflow on a branch, tag or pull request of its repository.
- * Without `yes`, only shows the workflow and the reference it would build.
+ * With `dryRun`, only shows the workflow and the reference it would build.
  */
 export async function startRun(
   client: AscClient,
@@ -814,7 +814,7 @@ export async function startRun(
       source = { type: "scmGitReferences", id: reference.id, name, kind };
     }
 
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "start",
@@ -850,10 +850,10 @@ export async function startRun(
 export const rerunInput = z.object({
   runId: idSchema("xcode-cloud runs"),
   clean: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Starts a new run that rebuilds an earlier one. Without `yes`, only shows the run it would rebuild. */
+/** Starts a new run that rebuilds an earlier one. With `dryRun`, only shows the run it would rebuild. */
 export async function rerunRun(
   client: AscClient,
   input: z.output<typeof rerunInput>,
@@ -863,7 +863,7 @@ export async function rerunRun(
       data: AscResource<BuildRunAttributes>;
       included?: AscResource[];
     }>(`/v1/ciBuildRuns/${input.runId}`, RUN_QUERY);
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "rerun",

@@ -62,7 +62,7 @@ export const analyticsInput = z.object({ appId: appIdSchema });
 export const requestAnalyticsInput = z.object({
   appId: appIdSchema,
   oneTime: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export const analyticsReportsInput = z.object({
@@ -156,13 +156,13 @@ export async function requestAnalytics(
   );
   if (existing) {
     return {
-      dryRun: !input.yes,
+      dryRun: input.dryRun,
       created: false,
       note: `The app already has an active ${accessType} request; nothing to create.`,
       request: existing,
     };
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "create-analytics-request",
@@ -198,7 +198,7 @@ export async function listAnalyticsReports(
   );
   if (requests.length === 0) {
     throw new NotFoundError(
-      "This app has no active analytics report request. Create one with `asc analytics request <app-id> --yes` (needs an Admin key); Apple generates the first reports 1 to 2 days later.",
+      "This app has no active analytics report request. Create one with `asc analytics request <app-id>` (needs an Admin key); Apple generates the first reports 1 to 2 days later.",
     );
   }
   const reports = [];

@@ -158,7 +158,7 @@ describe("planSchedule", () => {
 });
 
 describe("iap writes", () => {
-  it("should create an in-app purchase only with --yes", async () => {
+  it("should create an in-app purchase only without --dry-run", async () => {
     const { client, provider } = mock(
       {},
       {
@@ -186,12 +186,12 @@ describe("iap writes", () => {
       "--reference-name",
       "Coins",
     ];
-    const dry = await run(args, provider);
+    const dry = await run([...args, "--dry-run"], provider);
     expect(dry.exitCode).toBe(0);
     expect(dry.json()).toMatchObject({ dryRun: true, appId: "123" });
     expect(client.post).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
-    const done = await run([...args, "--yes"], provider);
+    const done = await run(args, provider);
     expect(done.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v2/inAppPurchases", {
       data: {
@@ -223,6 +223,7 @@ describe("iap writes", () => {
         "a",
         "--reference-name",
         "b",
+        "--dry-run",
       ],
       provider,
     );
@@ -250,7 +251,6 @@ describe("iap writes", () => {
         "Coins",
         "--description",
         "New",
-        "--yes",
       ],
       provider,
     );
@@ -265,16 +265,7 @@ describe("iap writes", () => {
       },
     );
     await run(
-      [
-        "iap",
-        "localize",
-        "IAP1",
-        "--locale",
-        "fr-FR",
-        "--name",
-        "Pièces",
-        "--yes",
-      ],
+      ["iap", "localize", "IAP1", "--locale", "fr-FR", "--name", "Pièces"],
       provider,
     );
     expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseLocalizations", {
@@ -328,7 +319,6 @@ describe("iap writes", () => {
         "5.20",
         "--override",
         "GBR=4",
-        "--yes",
       ],
       provider,
     );
@@ -379,7 +369,7 @@ describe("iap writes", () => {
       ]),
     });
     const result = await run(
-      ["iap", "availability", "IAP1", "--territory", "USA,GBR", "--yes"],
+      ["iap", "availability", "IAP1", "--territory", "USA,GBR"],
       provider,
     );
     expect(result.json()).toMatchObject({
@@ -449,7 +439,7 @@ describe("iap writes", () => {
       },
     );
     const result = await run(
-      ["iap", "review-screenshot", "upload", "IAP1", "--file", file, "--yes"],
+      ["iap", "review-screenshot", "upload", "IAP1", "--file", file],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -524,7 +514,15 @@ describe("iap writes", () => {
     await writeFile(file, new Uint8Array([1, 2, 3]));
     const { client, provider } = mock({});
     const result = await run(
-      ["subscriptions", "review-screenshot", "upload", "SUB1", "--file", file],
+      [
+        "subscriptions",
+        "review-screenshot",
+        "upload",
+        "SUB1",
+        "--file",
+        file,
+        "--dry-run",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -547,7 +545,7 @@ describe("iap writes", () => {
         },
       },
     });
-    const result = await run(["iap", "submit", "IAP1", "--yes"], provider);
+    const result = await run(["iap", "submit", "IAP1"], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(client.post).not.toHaveBeenCalled();
@@ -563,7 +561,7 @@ describe("iap writes", () => {
         },
       },
     });
-    const result = await run(["iap", "submit", "IAP1", "--yes"], provider);
+    const result = await run(["iap", "submit", "IAP1"], provider);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseSubmissions", {
       data: {
@@ -585,7 +583,7 @@ describe("iap writes", () => {
         },
       },
     });
-    const result = await run(["iap", "submit", "IAP1"], provider);
+    const result = await run(["iap", "submit", "IAP1", "--dry-run"], provider);
     expect(result.exitCode).toBe(0);
     const output = JSON.parse(result.stdout);
     expect(output.dryRun).toBe(true);
@@ -626,7 +624,10 @@ describe("iap writes", () => {
         },
       ]),
     });
-    const dry = await run(["iap", "submit", "IAP1", "--app", "123"], provider);
+    const dry = await run(
+      ["iap", "submit", "IAP1", "--app", "123", "--dry-run"],
+      provider,
+    );
     expect(dry.exitCode).toBe(0);
     expect(JSON.parse(dry.stdout)).toMatchObject({
       dryRun: true,
@@ -639,7 +640,7 @@ describe("iap writes", () => {
     );
 
     const result = await run(
-      ["iap", "submit", "IAP1", "--app", "123", "--yes"],
+      ["iap", "submit", "IAP1", "--app", "123"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -671,7 +672,7 @@ describe("iap writes", () => {
       ]),
     });
     const result = await run(
-      ["iap", "submit", "IAP1", "--app", "123", "--yes"],
+      ["iap", "submit", "IAP1", "--app", "123"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -697,7 +698,7 @@ describe("iap writes", () => {
         },
       ]),
     });
-    for (const flags of [[], ["--yes"]]) {
+    for (const flags of [[], ["--dry-run"]]) {
       const result = await run(
         ["iap", "submit", "IAP1", "--app", "999", ...flags],
         provider,
@@ -736,13 +737,16 @@ describe("iap writes", () => {
         },
       ]),
     });
-    const dry = await run(["iap", "submit", "IAP1", "--app", "123"], provider);
+    const dry = await run(
+      ["iap", "submit", "IAP1", "--app", "123", "--dry-run"],
+      provider,
+    );
     expect(JSON.parse(dry.stdout)).toMatchObject({
       dryRun: true,
       firstInAppPurchase: false,
     });
     const result = await run(
-      ["iap", "submit", "IAP1", "--app", "123", "--yes"],
+      ["iap", "submit", "IAP1", "--app", "123"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -809,28 +813,12 @@ describe("subscription writes", () => {
       ]),
     });
     const duplicate = await run(
-      [
-        "subscriptions",
-        "group",
-        "create",
-        "123",
-        "--reference-name",
-        "Pro",
-        "--yes",
-      ],
+      ["subscriptions", "group", "create", "123", "--reference-name", "Pro"],
       provider,
     );
     expect(duplicate.exitCode).toBe(1);
     const created = await run(
-      [
-        "subscriptions",
-        "group",
-        "create",
-        "123",
-        "--reference-name",
-        "Plus",
-        "--yes",
-      ],
+      ["subscriptions", "group", "create", "123", "--reference-name", "Plus"],
       provider,
     );
     expect(created.exitCode).toBe(0);
@@ -861,7 +849,6 @@ describe("subscription writes", () => {
         "ONE_MONTH",
         "--group-level",
         "1",
-        "--yes",
       ],
       provider,
     );
@@ -895,7 +882,6 @@ describe("subscription writes", () => {
         "9.99",
         "--override",
         "JPN=1400",
-        "--yes",
       ],
       provider,
     );
@@ -941,7 +927,6 @@ describe("subscription writes", () => {
         "--price",
         "9.99",
         "--no-preserve-current-price",
-        "--yes",
       ],
       provider,
     );
@@ -975,6 +960,7 @@ describe("subscription writes", () => {
         "9.99",
         "--start-date",
         "2027-01-01",
+        "--dry-run",
       ],
       provider,
     );
@@ -1059,7 +1045,6 @@ describe("subscription writes", () => {
         "9.99",
         "--tier",
         "5=1",
-        "--yes",
       ],
       provider,
     );
@@ -1144,6 +1129,7 @@ describe("subscription writes", () => {
         "5=1",
         "--override",
         "JPN=1400",
+        "--dry-run",
       ],
       provider,
     );
@@ -1205,6 +1191,7 @@ describe("subscription writes", () => {
         "USA",
         "--price",
         "9.99",
+        "--dry-run",
       ],
       provider,
     );
@@ -1231,7 +1218,6 @@ describe("subscription writes", () => {
         "--territory",
         "USA",
         "--available-in-new-territories",
-        "--yes",
       ],
       provider,
     );
@@ -1258,7 +1244,15 @@ describe("subscription writes", () => {
       "/v1/subscriptions/SUB1/planAvailabilities": list([]),
     });
     const result = await run(
-      ["subscriptions", "availability", "SUB1", "--territory", "USA", "--all"],
+      [
+        "subscriptions",
+        "availability",
+        "SUB1",
+        "--territory",
+        "USA",
+        "--all",
+        "--dry-run",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -1280,7 +1274,6 @@ describe("subscriptions offers", () => {
         "FREE_TRIAL",
         "--duration",
         "ONE_WEEK",
-        "--yes",
       ],
       provider,
     );
@@ -1320,6 +1313,7 @@ describe("subscriptions offers", () => {
         "PAY_UP_FRONT",
         "--duration",
         "ONE_MONTH",
+        "--dry-run",
       ],
       provider,
     );
@@ -1351,7 +1345,6 @@ describe("subscriptions offers", () => {
         "USA",
         "--price",
         "1",
-        "--yes",
       ],
       provider,
     );
@@ -1434,13 +1427,13 @@ describe("subscriptions offers", () => {
       "--out",
       out,
     ];
-    const dry = await run(args, provider);
+    const dry = await run([...args, "--dry-run"], provider);
     expect(dry.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     // The dry run must not create the file; list the folder rather than probing the path.
     expect(await readdir(dir)).toEqual([]);
     vi.mocked(console.log).mockClear();
-    const done = await run([...args, "--yes"], provider);
+    const done = await run(args, provider);
     expect(done.exitCode).toBe(0);
     expect(done.json()).toMatchObject({ batchId: "B1", saved: 2, out });
     expect(done.stdout + done.stderr).not.toContain("SECRETCODE");
@@ -1457,6 +1450,12 @@ describe("subscriptions offers", () => {
     } finally {
       await saved.close();
     }
+    // The file is taken now, so no second batch is made.
+    vi.mocked(client.post).mockClear();
+    const taken = await run(args, provider);
+    expect(taken.exitCode).toBe(1);
+    expect(taken.stderr).toContain("[invalid_input]");
+    expect(client.post).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
     const again = await run(
       ["subscriptions", "offers", "offer-codes", "codes", "B1", "--out", out],
@@ -1477,7 +1476,7 @@ describe("subscriptions offers", () => {
       },
     });
     const result = await run(
-      ["subscriptions", "offers", "offer-codes", "deactivate", "OC1", "--yes"],
+      ["subscriptions", "offers", "offer-codes", "deactivate", "OC1"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1510,6 +1509,7 @@ describe("subscriptions offers", () => {
         "FREE_TRIAL",
         "--duration",
         "ONE_MONTH",
+        "--dry-run",
       ],
       provider,
     );
@@ -1541,7 +1541,6 @@ describe("subscriptions offers", () => {
         "12",
         "--end-date",
         FUTURE,
-        "--yes",
       ],
       provider,
     );
@@ -1563,7 +1562,7 @@ describe("subscriptions offers", () => {
 });
 
 describe("pricing set", () => {
-  it("should keep a scheduled change and print the plan without --yes", async () => {
+  it("should keep a scheduled change and print the plan with --dry-run", async () => {
     const { client, provider } = mock({
       "/v1/apps/123/appPriceSchedule": {
         data: {
@@ -1597,7 +1596,16 @@ describe("pricing set", () => {
       "/v1/apps/123/appPricePoints": list([point("AP-299", "USA", "2.99")]),
     });
     const result = await run(
-      ["pricing", "set", "123", "--base-territory", "USA", "--price", "2.99"],
+      [
+        "pricing",
+        "set",
+        "123",
+        "--base-territory",
+        "USA",
+        "--price",
+        "2.99",
+        "--dry-run",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1621,21 +1629,12 @@ describe("pricing set", () => {
     ]);
   });
 
-  it("should create the schedule with --yes", async () => {
+  it("should create the schedule", async () => {
     const { client, provider } = mock({
       "/v1/apps/123/appPricePoints": list([point("AP-0", "USA", "0.00")]),
     });
     const result = await run(
-      [
-        "pricing",
-        "set",
-        "123",
-        "--base-territory",
-        "USA",
-        "--price",
-        "0",
-        "--yes",
-      ],
+      ["pricing", "set", "123", "--base-territory", "USA", "--price", "0"],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1691,7 +1690,6 @@ describe("availability set pre-orders", () => {
         "--pre-order",
         "--release-date",
         "2027-03-01",
-        "--yes",
       ],
       provider,
     );
@@ -1780,7 +1778,7 @@ describe("promoted-purchases", () => {
       "/v1/subscriptions/SUB9": { data: { type: "subscriptions", id: "SUB9" } },
     });
     for (const id of ["IAP9", "SUB9"]) {
-      for (const flags of [[], ["--yes"]]) {
+      for (const flags of [[], ["--dry-run"]]) {
         const result = await run(
           [
             "promoted-purchases",
@@ -1808,7 +1806,14 @@ describe("promoted-purchases", () => {
       ...products,
     });
     const result = await run(
-      ["promoted-purchases", "set", "123", "--product", "SUB2,IAP1,IAP2"],
+      [
+        "promoted-purchases",
+        "set",
+        "123",
+        "--product",
+        "SUB2,IAP1,IAP2",
+        "--dry-run",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(0);
@@ -1849,15 +1854,7 @@ describe("promoted-purchases", () => {
       },
     );
     const result = await run(
-      [
-        "promoted-purchases",
-        "set",
-        "123",
-        "--product",
-        "SUB2,IAP1",
-        "--only",
-        "--yes",
-      ],
+      ["promoted-purchases", "set", "123", "--product", "SUB2,IAP1", "--only"],
       provider,
     );
     expect(result.exitCode).toBe(0);

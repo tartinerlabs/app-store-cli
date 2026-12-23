@@ -353,7 +353,7 @@ describe("metadata pull and push with --version-id", () => {
     const out = join(dir, "listing");
     for (const args of [
       ["pull", "123", "--dir", out],
-      ["push", "123", dir, "--ignore-lint", "--yes"],
+      ["push", "123", dir, "--ignore-lint"],
     ]) {
       const { client } = listingClient({ versionApp: "999" });
       const result = await run(
@@ -372,7 +372,7 @@ describe("metadata pull and push with --version-id", () => {
 });
 
 describe("metadata push", () => {
-  it("plans only the differences and writes nothing without --yes", async () => {
+  it("plans only the differences and writes nothing with --dry-run", async () => {
     await writeListing(
       {
         "en-US": {
@@ -390,7 +390,7 @@ describe("metadata push", () => {
       placements: [{ id: "P1", group: "IPHONE_67", fileName: "home.png" }],
     });
     const result = await run(
-      ["metadata", "push", "123", dir, "--no-url-check"],
+      ["metadata", "push", "123", dir, "--no-url-check", "--dry-run"],
       client,
       options,
     );
@@ -431,7 +431,7 @@ describe("metadata push", () => {
     expect(client.post).not.toHaveBeenCalled();
   });
 
-  it("applies the differences with --yes and syncs screenshots when asked", async () => {
+  it("applies the differences and syncs screenshots when asked", async () => {
     await writeListing(
       { "en-US": { promotionalText: "New season" } },
       "2025 Example Ltd",
@@ -444,15 +444,7 @@ describe("metadata push", () => {
       ],
     });
     const result = await run(
-      [
-        "metadata",
-        "push",
-        "123",
-        dir,
-        "--no-url-check",
-        "--sync-screenshots",
-        "--yes",
-      ],
+      ["metadata", "push", "123", dir, "--no-url-check", "--sync-screenshots"],
       client,
       options,
     );
@@ -490,7 +482,7 @@ describe("metadata push", () => {
     await writeListing({ "en-US": { description: "Lorem ipsum dolor." } });
     const { client, get } = listingClient();
     const result = await run(
-      ["metadata", "push", "123", dir, "--no-url-check"],
+      ["metadata", "push", "123", dir, "--no-url-check", "--dry-run"],
       client,
       options,
     );
@@ -508,7 +500,16 @@ describe("metadata push", () => {
       versionState: "READY_FOR_DISTRIBUTION",
     });
     const result = await run(
-      ["metadata", "push", "123", dir, "--no-url-check", "--version-id", "V1"],
+      [
+        "metadata",
+        "push",
+        "123",
+        dir,
+        "--no-url-check",
+        "--version-id",
+        "V1",
+        "--dry-run",
+      ],
       client,
       options,
     );
@@ -520,7 +521,11 @@ describe("metadata push", () => {
   it("rejects unknown fields in metadata.json", async () => {
     await writeListing({ "en-US": { descripton: "typo" } });
     const { client } = listingClient();
-    const result = await run(["metadata", "push", "123", dir], client, options);
+    const result = await run(
+      ["metadata", "push", "123", dir, "--dry-run"],
+      client,
+      options,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("descripton");
     expect(await readdir(dir)).toContain("en-US");

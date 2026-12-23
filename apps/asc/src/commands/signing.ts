@@ -93,7 +93,7 @@ export const syncSigningInput = z.object({
     .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Must be an environment variable name.")
     .default(PASSPHRASE_ENV),
   commonName: z.string().trim().min(1).max(64).default("App Store Connect CLI"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 function readPassphrase(name: string): string {
@@ -152,7 +152,7 @@ interface ProfileState {
  * renewing what is missing, expired, expiring within --renew-within-days or
  * no longer on Apple's side; then writes the decrypted files to --out-dir.
  * With --readonly it never creates anything and fails if the store is not
- * usable. Without `yes` (and without --readonly) it only reports the plan.
+ * usable. With `dryRun` it only reports the plan and writes no files.
  */
 export async function syncSigning(
   client: AscClient,
@@ -162,7 +162,7 @@ export async function syncSigning(
     throw new InvalidInputError("Give --profile-type with --bundle-id.");
   }
   const passphrase = readPassphrase(input.passphraseEnv);
-  const write = input.yes && !input.readonly;
+  const write = !input.dryRun && !input.readonly;
   const now = Date.now();
   const threshold = now + input.renewWithinDays * 86_400_000;
   const usable = (expiration: string | undefined) =>
@@ -398,7 +398,7 @@ export async function syncSigning(
         profiles,
         removedFromStore: [...new Set(removed)],
       };
-      if (!input.yes && !input.readonly) {
+      if (input.dryRun) {
         return { dryRun: true, ...result };
       }
 
@@ -491,7 +491,7 @@ export const nukeSigningInput = z.object({
     error: `Give --type, one of ${CERTIFICATE_TYPES.join(", ")}.`,
   }),
   profileType: z.array(z.enum(PROFILE_TYPES)).optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 async function removeAll(store: SigningStore, directories: string[]) {
@@ -503,8 +503,8 @@ async function removeAll(store: SigningStore, directories: string[]) {
 
 /**
  * Revokes every certificate of --type on App Store Connect, deletes every
- * profile of each --profile-type, and removes them from the store. Without
- * `yes`, lists what it would remove.
+ * profile of each --profile-type, and removes them from the store. With
+ * `dryRun`, lists what it would remove.
  */
 export async function nukeSigning(
   client: AscClient,
@@ -551,7 +551,7 @@ export async function nukeSigning(
         })),
         storeFiles,
       };
-      if (!input.yes) {
+      if (input.dryRun) {
         return {
           dryRun: true,
           ...plan,

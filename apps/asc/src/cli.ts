@@ -562,9 +562,9 @@ const CURSOR = [
   "--cursor <cursor>",
   "read the next page: the nextCursor value from the previous result",
 ] as const;
-const YES = [
-  "--yes",
-  "do it; without --yes the command only prints what it would change",
+const DRY_RUN = [
+  "--dry-run",
+  "change nothing; only print what the command would change",
 ] as const;
 
 /** Where a command writes progress and notes: stderr, or what tests capture. */
@@ -631,7 +631,7 @@ function oneGroup(command: Command, groups: string[] | undefined) {
 
 /**
  * The command-line program: App Store Connect queries, and write commands
- * that change nothing without --yes. Results are
+ * that change nothing with --dry-run. Results are
  * JSON on stdout; errors go to stderr and exit with code 1.
  */
 export function createProgram(
@@ -647,7 +647,7 @@ export function createProgram(
   const program = new Command()
     .name("asc")
     .description(
-      "App Store Connect with your own API key: apps, versions and their metadata, screenshots and app previews, custom product pages, product page optimization tests, in-app events, in-app purchases and subscriptions, app info, pricing, availability and age rating, builds, release status, TestFlight groups, testers, feedback and notes, and customer reviews. Commands that change anything only print what they would do unless given --yes.",
+      "App Store Connect with your own API key: apps, versions and their metadata, screenshots and app previews, custom product pages, product page optimization tests, in-app events, in-app purchases and subscriptions, app info, pricing, availability and age rating, builds, release status, TestFlight groups, testers, feedback and notes, and customer reviews. Commands that change anything do so at once; with --dry-run they only print what they would change.",
     )
     .version(pkg.version)
     .option("--key-id <id>", "API key ID (default: ASC_KEY_ID)")
@@ -661,7 +661,7 @@ export function createProgram(
     );
 
   /**
-   * Runs a write command: without --yes its result is a dry run (`dryRun: true`)
+   * Runs a write command: with --dry-run its result is a dry run (`dryRun: true`)
    * that changes nothing, and a note on stderr says so.
    */
   async function runWrite<Schema extends z.ZodType>(
@@ -677,7 +677,7 @@ export function createProgram(
     const result = await run(command, schema, input, execute, local);
     if (result.dryRun) {
       stderr(command)(
-        "Dry run: nothing was changed. Run the same command with --yes to do it.\n",
+        "Dry run: nothing was changed. Run the same command without --dry-run to do it.\n",
       );
     }
   }
@@ -747,12 +747,12 @@ export function createProgram(
   apps
     .command("content-rights")
     .description(
-      "Declare whether an app shows, accesses or includes third-party content. Without --yes, prints the current and new declaration. Needs a key with the App Manager role.",
+      "Declare whether an app shows, accesses or includes third-party content. With --dry-run, prints the current and new declaration. Needs a key with the App Manager role.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--uses-third-party-content", "the app uses third-party content")
     .option("--no-third-party-content", "the app uses none")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       if (
         options.usesThirdPartyContent &&
@@ -770,7 +770,7 @@ export function createProgram(
       await runWrite(
         command,
         contentRightsInput,
-        { appId, declaration, yes: options.yes },
+        { appId, declaration, dryRun: options.dryRun },
         setContentRights,
       );
     });
@@ -802,17 +802,17 @@ export function createProgram(
   versions
     .command("attach-build")
     .description(
-      "Attach a build to a version being prepared or rejected. Refuses a build of another app or platform, or one that is expired or not VALID. Without --yes, prints the version, its current build and the new one. Needs a key with the Admin or App Manager role.",
+      "Attach a build to a version being prepared or rejected. Refuses a build of another app or platform, or one that is expired or not VALID. With --dry-run, prints the version, its current build and the new one. Needs a key with the Admin or App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .argument("<build-id>", "build id from the builds command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(
       async (versionId: string, buildId: string, options, command: Command) => {
         await runWrite(
           command,
           attachBuildInput,
-          { versionId, buildId, yes: options.yes },
+          { versionId, buildId, dryRun: options.dryRun },
           attachBuild,
         );
       },
@@ -821,14 +821,14 @@ export function createProgram(
   versions
     .command("submit")
     .description(
-      "Submit a version for App Review on its own. Refuses a version that is not being prepared or rejected, has no VALID build or an unanswered export compliance question, is already submitted, or has unanswered age rating or accessibility questions, and when the app has a review submission being prepared with other items unless --with-draft-items. Without --yes, prints the app, version, build and the submission it would use. Needs a key with the Admin or App Manager role.",
+      "Submit a version for App Review on its own. Refuses a version that is not being prepared or rejected, has no VALID build or an unanswered export compliance question, is already submitted, or has unanswered age rating or accessibility questions, and when the app has a review submission being prepared with other items unless --with-draft-items. With --dry-run, prints the app, version, build and the submission it would use. Needs a key with the Admin or App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .option(
       "--with-draft-items",
       "add the version to the app's review submission being prepared even when it holds other items, and submit them all for review",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -836,7 +836,7 @@ export function createProgram(
         {
           versionId,
           withDraftItems: options.withDraftItems ?? false,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         submitVersion,
       );
@@ -845,15 +845,15 @@ export function createProgram(
   versions
     .command("cancel-review")
     .description(
-      "Cancel the review submission of a version waiting for or in review, returning the version to an editable state; it loses its place in the review queue. Refuses when the submission holds other items. Without --yes, prints the app, version and submission. Needs a key with the Admin or App Manager role.",
+      "Cancel the review submission of a version waiting for or in review, returning the version to an editable state; it loses its place in the review queue. Refuses when the submission holds other items. With --dry-run, prints the app, version and submission. Needs a key with the Admin or App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
         cancelReviewInput,
-        { versionId, yes: options.yes },
+        { versionId, dryRun: options.dryRun },
         cancelReview,
       );
     });
@@ -861,15 +861,15 @@ export function createProgram(
   versions
     .command("release")
     .description(
-      "Release a version that App Review approved and that is PENDING_DEVELOPER_RELEASE; with a phased release, it starts the rollout. Without --yes, prints the app and version. Needs a key with the Admin or App Manager role.",
+      "Release a version that App Review approved and that is PENDING_DEVELOPER_RELEASE; with a phased release, it starts the rollout. With --dry-run, prints the app and version. Needs a key with the Admin or App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
         releaseVersionInput,
-        { versionId, yes: options.yes },
+        { versionId, dryRun: options.dryRun },
         releaseVersion,
       );
     });
@@ -877,19 +877,19 @@ export function createProgram(
   versions
     .command("phased-release")
     .description(
-      "Pause, resume or complete a version's phased release; complete releases it to every user at once. Without --yes, prints the app, version and phased release. Needs a key with the Admin or App Manager role.",
+      "Pause, resume or complete a version's phased release; complete releases it to every user at once. With --dry-run, prints the app, version and phased release. Needs a key with the Admin or App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .addArgument(
       new Argument("<action>", "what to do").choices(PHASED_RELEASE_ACTIONS),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(
       async (versionId: string, action: string, options, command: Command) => {
         await runWrite(
           command,
           phasedReleaseInput,
-          { versionId, action, yes: options.yes },
+          { versionId, action, dryRun: options.dryRun },
           setPhasedRelease,
         );
       },
@@ -920,7 +920,7 @@ export function createProgram(
   versions
     .command("create")
     .description(
-      "Create the next App Store version of an app. Refuses a version string the app already has on that platform. --copy-from copies another version's localized description, keywords, promotional text and URLs (not What's New) into the new one, one request per locale. Without --yes, prints the version and what would be copied. Needs a key with the App Manager role.",
+      "Create the next App Store version of an app. Refuses a version string the app already has on that platform. --copy-from copies another version's localized description, keywords, promotional text and URLs (not What's New) into the new one, one request per locale. With --dry-run, prints the version and what would be copied. Needs a key with the App Manager role.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -950,7 +950,7 @@ export function createProgram(
       "--release-date <date>",
       "earliest release date for SCHEDULED, such as 2026-12-01T09:00:00Z",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, _options, command: Command) => {
       // The parent versions command also defines --platform.
       const options = command.optsWithGlobals();
@@ -965,7 +965,7 @@ export function createProgram(
           copyright: options.copyright,
           releaseType: options.releaseType,
           releaseDate: options.releaseDate,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         createVersion,
       );
@@ -974,7 +974,7 @@ export function createProgram(
   versions
     .command("set")
     .description(
-      "Change a version's release type (MANUAL, AFTER_APPROVAL or SCHEDULED), scheduled release date or copyright. Only a version being prepared or rejected accepts changes. Without --yes, prints the current and new values. Needs a key with the App Manager role.",
+      "Change a version's release type (MANUAL, AFTER_APPROVAL or SCHEDULED), scheduled release date or copyright. Only a version being prepared or rejected accepts changes. With --dry-run, prints the current and new values. Needs a key with the App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .addOption(
@@ -987,7 +987,7 @@ export function createProgram(
       "earliest release date for SCHEDULED, such as 2026-12-01T09:00:00Z",
     )
     .option("--copyright <text>", "the copyright line")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1010,7 +1010,7 @@ export function createProgram(
   metadata
     .command("set")
     .description(
-      "Change a version's metadata for one locale. Only a version being prepared or rejected accepts changes, except --promotional-text, which can change at any time. Without --yes, prints the current and new values. Needs a key with the App Manager role.",
+      "Change a version's metadata for one locale. Only a version being prepared or rejected accepts changes, except --promotional-text, which can change at any time. With --dry-run, prints the current and new values. Needs a key with the App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .option(
@@ -1023,7 +1023,7 @@ export function createProgram(
     .option("--whats-new <text>", "What's New in this version")
     .option("--support-url <url>", "the support URL")
     .option("--marketing-url <url>", "the marketing URL")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1056,7 +1056,7 @@ export function createProgram(
   metadata
     .command("push")
     .description(
-      "Compare a folder from metadata pull with App Store Connect and apply only the differences: fields a metadata.json gives (null clears one, a missing key is left alone), the copyright, new locales, and screenshots and app previews not yet placed (matched by file name). --sync-screenshots also removes placements the folder does not have and reorders to the folder's order. The metadata lint runs first and stops the push on errors. Without --yes, prints the plan per locale. Needs a key with the App Manager role.",
+      "Compare a folder from metadata pull with App Store Connect and apply only the differences: fields a metadata.json gives (null clears one, a missing key is left alone), the copyright, new locales, and screenshots and app previews not yet placed (matched by file name). --sync-screenshots also removes placements the folder does not have and reorders to the folder's order. The metadata lint runs first and stops the push on errors. With --dry-run, prints the plan per locale. Needs a key with the App Manager role.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .argument("<folder>", "the folder from metadata pull")
@@ -1073,7 +1073,7 @@ export function createProgram(
       collectList,
     )
     .option("--no-url-check", "skip the lint's requests to the listing's URLs")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, dir: string, options, command: Command) => {
       const { versionId, rule, urlCheck, ...rest } = options;
       await runWrite(
@@ -1157,7 +1157,7 @@ export function createProgram(
   reviewDetails
     .command("set")
     .description(
-      "Set a version's App Review details, creating them if it has none. Only a version being prepared or rejected accepts changes. The demo account password comes from --demo-account-password or ASC_DEMO_ACCOUNT_PASSWORD, is always sent when given, and is never printed. Without --yes, prints the current and new values. Needs a key with the App Manager role.",
+      "Set a version's App Review details, creating them if it has none. Only a version being prepared or rejected accepts changes. The demo account password comes from --demo-account-password or ASC_DEMO_ACCOUNT_PASSWORD, is always sent when given, and is never printed. With --dry-run, prints the current and new values. Needs a key with the App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .option("--contact-first-name <name>", "App Review contact's first name")
@@ -1174,7 +1174,7 @@ export function createProgram(
       ).env("ASC_DEMO_ACCOUNT_PASSWORD"),
     )
     .option("--notes <text>", "notes for App Review")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1187,17 +1187,17 @@ export function createProgram(
   reviewDetails
     .command("attach")
     .description(
-      "Upload a file, such as a demo video, as an App Review attachment of a version being prepared or rejected. Without --yes, prints the version and the file. Needs a key with the App Manager role.",
+      "Upload a file, such as a demo video, as an App Review attachment of a version being prepared or rejected. With --dry-run, prints the version and the file. Needs a key with the App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .argument("<file>", "the file to attach")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(
       async (versionId: string, file: string, options, command: Command) => {
         await runWrite(
           command,
           attachInput,
-          { versionId, file, yes: options.yes },
+          { versionId, file, dryRun: options.dryRun },
           attachReviewFile,
         );
       },
@@ -1206,18 +1206,18 @@ export function createProgram(
   reviewDetails
     .command("detach")
     .description(
-      "Remove an App Review attachment from a version being prepared or rejected. Without --yes, prints the version and the attachment. Needs a key with the App Manager role.",
+      "Remove an App Review attachment from a version being prepared or rejected. With --dry-run, prints the version and the attachment. Needs a key with the App Manager role.",
     )
     .argument(
       "<attachment-id>",
       "attachment id from the review-details command",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (attachmentId: string, options, command: Command) => {
       await runWrite(
         command,
         detachInput,
-        { attachmentId, yes: options.yes },
+        { attachmentId, dryRun: options.dryRun },
         detachReviewFile,
       );
     });
@@ -1235,7 +1235,7 @@ export function createProgram(
   appInfo
     .command("set")
     .description(
-      "Change an app info for one locale. Only an app info being prepared or rejected accepts changes. Without --yes, prints the current and new values. Needs a key with the App Manager role.",
+      "Change an app info for one locale. Only an app info being prepared or rejected accepts changes. With --dry-run, prints the current and new values. Needs a key with the App Manager role.",
     )
     .argument("<app-info-id>", "app info id from the app-info command")
     .option(
@@ -1247,7 +1247,7 @@ export function createProgram(
     .option("--privacy-policy-url <url>", "the privacy policy URL")
     .option("--privacy-choices-url <url>", "the privacy choices URL")
     .option("--privacy-policy-text <text>", "the privacy policy text (tvOS)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appInfoId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1260,7 +1260,7 @@ export function createProgram(
   appInfo
     .command("categories")
     .description(
-      "Set an app info's primary and secondary categories and subcategories, checked against Apple's category list; give none to clear one. Only an app info being prepared or rejected accepts changes. Without --yes, prints the current and new categories. Needs a key with the App Manager role.",
+      "Set an app info's primary and secondary categories and subcategories, checked against Apple's category list; give none to clear one. Only an app info being prepared or rejected accepts changes. With --dry-run, prints the current and new categories. Needs a key with the App Manager role.",
     )
     .argument("<app-info-id>", "app info id from the app-info command")
     .option("--primary <id>", "the primary category, such as GAMES")
@@ -1269,7 +1269,7 @@ export function createProgram(
     .option("--secondary <id>", "the secondary category, or none")
     .option("--secondary-sub <id>", "the secondary's first subcategory")
     .option("--secondary-sub-two <id>", "the secondary's second subcategory")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appInfoId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1282,7 +1282,7 @@ export function createProgram(
           secondaryCategory: options.secondary,
           secondarySubcategoryOne: options.secondarySub,
           secondarySubcategoryTwo: options.secondarySubTwo,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         setCategories,
       );
@@ -1305,7 +1305,7 @@ export function createProgram(
   pricing
     .command("set")
     .description(
-      "Replace an app's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand, from --start-date or now. Prices are Apple's price points, so each is matched to the nearest. Scheduled changes are kept unless --drop-scheduled. Without --yes, prints the current and new manual prices.",
+      "Replace an app's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand, from --start-date or now. Prices are Apple's price points, so each is matched to the nearest. Scheduled changes are kept unless --drop-scheduled. With --dry-run, prints the current and new manual prices.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -1323,7 +1323,7 @@ export function createProgram(
     )
     .option("--start-date <date>", "when the new price starts (default: now)")
     .option("--drop-scheduled", "drop price changes scheduled for later")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1346,7 +1346,7 @@ export function createProgram(
   availability
     .command("set")
     .description(
-      "Add an app to territories (--available) or remove it from them (--no-available), and turn pre-orders on or off there (--pre-order, --no-pre-order) with their --release-date. Without --yes, prints each territory's current availability, pre-order and release date. Needs a key with the App Manager role.",
+      "Add an app to territories (--available) or remove it from them (--no-available), and turn pre-orders on or off there (--pre-order, --no-pre-order) with their --release-date. With --dry-run, prints each territory's current availability, pre-order and release date. Needs a key with the App Manager role.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -1362,7 +1362,7 @@ export function createProgram(
       "--release-date <date>",
       "the release date there, such as 2026-12-01",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1373,7 +1373,7 @@ export function createProgram(
           available: options.available,
           preOrder: options.preOrder,
           releaseDate: options.releaseDate,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         setAvailability,
       );
@@ -1455,7 +1455,7 @@ export function createProgram(
   iap
     .command("create")
     .description(
-      "Create an in-app purchase; add a localization, price, availability and review screenshot, then submit it. Without --yes, prints what would be created.",
+      "Create an in-app purchase; add a localization, price, availability and review screenshot, then submit it. With --dry-run, prints what would be created.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .addOption(
@@ -1470,7 +1470,7 @@ export function createProgram(
     )
     .option("--family-sharable", "allow Family Sharing (cannot be undone)")
     .option("--review-note <text>", "a note for App Review")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, _options, command: Command) => {
       // The iap list command also has --type, and Commander gives the value to it.
       await runWrite(
@@ -1484,13 +1484,13 @@ export function createProgram(
   iap
     .command("set")
     .description(
-      "Change an in-app purchase's reference name, review note or Family Sharing. Without --yes, prints the current and new values.",
+      "Change an in-app purchase's reference name, review note or Family Sharing. With --dry-run, prints the current and new values.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option("--reference-name <name>", "the name in App Store Connect")
     .option("--review-note <text>", "a note for App Review")
     .option("--family-sharable", "allow Family Sharing (cannot be undone)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (iapId: string, options, command: Command) => {
       await runWrite(command, setIapInput, { iapId, ...options }, setIap);
     });
@@ -1498,13 +1498,13 @@ export function createProgram(
   iap
     .command("localize")
     .description(
-      "Set one locale's display name and description of an in-app purchase, adding the locale if it is new. Without --yes, prints the current and new values.",
+      "Set one locale's display name and description of an in-app purchase, adding the locale if it is new. With --dry-run, prints the current and new values.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option("--locale <locale>", "such as en-US (required)")
     .option("--name <name>", "the display name, up to 35 characters (required)")
     .option("--description <text>", "the description, up to 55 characters")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (iapId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1517,7 +1517,7 @@ export function createProgram(
   iap
     .command("price")
     .description(
-      "Replace an in-app purchase's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand. Prices are Apple's price points, so each is matched to the nearest. Scheduled changes are kept unless --drop-scheduled. Without --yes, prints the current and new manual prices.",
+      "Replace an in-app purchase's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand. Prices are Apple's price points, so each is matched to the nearest. Scheduled changes are kept unless --drop-scheduled. With --dry-run, prints the current and new manual prices.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option(...PRICE_OPTIONS.base)
@@ -1525,7 +1525,7 @@ export function createProgram(
     .option(...PRICE_OPTIONS.override, collectList)
     .option("--start-date <date>", "when the new price starts (default: now)")
     .option("--drop-scheduled", "drop price changes scheduled for later")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (iapId: string, options, command: Command) => {
       await runWrite(command, priceIapInput, { iapId, ...options }, priceIap);
     });
@@ -1533,7 +1533,7 @@ export function createProgram(
   iap
     .command("availability")
     .description(
-      "Set the territories an in-app purchase is sold in, replacing the current list. Without --yes, prints the territories added and removed.",
+      "Set the territories an in-app purchase is sold in, replacing the current list. With --dry-run, prints the territories added and removed.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option(
@@ -1547,7 +1547,7 @@ export function createProgram(
       "join territories Apple adds later",
     )
     .option("--no-available-in-new-territories", "do not join them")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (iapId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1575,11 +1575,11 @@ export function createProgram(
   iapReviewScreenshot
     .command("upload")
     .description(
-      "Upload the review screenshot, replacing the old one. Without --yes, prints the file and the screenshot it replaces.",
+      "Upload the review screenshot, replacing the old one. With --dry-run, prints the file and the screenshot it replaces.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option("--file <path>", "the PNG or JPEG image (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (id: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1592,14 +1592,14 @@ export function createProgram(
   iap
     .command("submit")
     .description(
-      "Submit an in-app purchase for review. Apple takes an app's first in-app purchase only on the App Store Connect website, added for review with an app version; pass --app to check for that before submitting. Without --yes, prints the product and its state.",
+      "Submit an in-app purchase for review. Apple takes an app's first in-app purchase only on the App Store Connect website, added for review with an app version; pass --app to check for that before submitting. With --dry-run, prints the product and its state.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option(
       "--app <app-id>",
       "the purchase's app, to check whether this is its first in-app purchase",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (iapId: string, options, command: Command) => {
       await runWrite(command, submitIapInput, { iapId, ...options }, submitIap);
     });
@@ -1611,14 +1611,14 @@ export function createProgram(
   group
     .command("create")
     .description(
-      "Create a subscription group. Without --yes, prints the group and how many the app has.",
+      "Create a subscription group. With --dry-run, prints the group and how many the app has.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
       "--reference-name <name>",
       "the name in App Store Connect (required)",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1631,13 +1631,13 @@ export function createProgram(
   group
     .command("localize")
     .description(
-      "Set one locale's display name of a subscription group, and the app name shown with it. Without --yes, prints the current and new values.",
+      "Set one locale's display name of a subscription group, and the app name shown with it. With --dry-run, prints the current and new values.",
     )
     .argument("<group-id>", "group id from the subscriptions command")
     .option("--locale <locale>", "such as en-US (required)")
     .option("--name <name>", "the group's display name (required)")
     .option("--custom-app-name <name>", "the app name shown with the group")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (groupId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1650,7 +1650,7 @@ export function createProgram(
   subscriptions
     .command("create")
     .description(
-      "Create an auto-renewable subscription in a group; add a localization, price, availability and review screenshot, then submit it. Without --yes, prints it with the group's other subscriptions.",
+      "Create an auto-renewable subscription in a group; add a localization, price, availability and review screenshot, then submit it. With --dry-run, prints it with the group's other subscriptions.",
     )
     .argument("<group-id>", "group id from the subscriptions command")
     .option("--product-id <id>", "the product ID the app uses (required)")
@@ -1666,7 +1666,7 @@ export function createProgram(
     .option("--group-level <level>", "its level in the group, 1 the highest")
     .option("--family-sharable", "allow Family Sharing (cannot be undone)")
     .option("--review-note <text>", "a note for App Review")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (groupId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1679,7 +1679,7 @@ export function createProgram(
   subscriptions
     .command("set")
     .description(
-      "Change a subscription's reference name, period, level, Family Sharing or review note. Without --yes, prints the current and new values.",
+      "Change a subscription's reference name, period, level, Family Sharing or review note. With --dry-run, prints the current and new values.",
     )
     .argument(
       "<subscription-id>",
@@ -1694,7 +1694,7 @@ export function createProgram(
     .option("--group-level <level>", "its level in the group, 1 the highest")
     .option("--family-sharable", "allow Family Sharing (cannot be undone)")
     .option("--review-note <text>", "a note for App Review")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1707,7 +1707,7 @@ export function createProgram(
   subscriptions
     .command("localize")
     .description(
-      "Set one locale's display name and description of a subscription, adding the locale if it is new. Without --yes, prints the current and new values.",
+      "Set one locale's display name and description of a subscription, adding the locale if it is new. With --dry-run, prints the current and new values.",
     )
     .argument(
       "<subscription-id>",
@@ -1716,7 +1716,7 @@ export function createProgram(
     .option("--locale <locale>", "such as en-US (required)")
     .option("--name <name>", "the display name, up to 35 characters (required)")
     .option("--description <text>", "the description, up to 55 characters")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1729,7 +1729,7 @@ export function createProgram(
   subscriptions
     .command("price")
     .description(
-      "Price a subscription in every territory from the base territory's price, using Apple's equalized price points, with any territories priced by hand or, for a multiseat subscription, volume pricing tiers that Apple equalizes. Existing subscribers keep their price unless --no-preserve-current-price; then Apple tells them, and asks for consent to an increase where required. Without --yes, prints the current, scheduled and new prices, with Apple's preview of how each change affects existing subscribers.",
+      "Price a subscription in every territory from the base territory's price, using Apple's equalized price points, with any territories priced by hand or, for a multiseat subscription, volume pricing tiers that Apple equalizes. Existing subscribers keep their price unless --no-preserve-current-price; then Apple tells them, and asks for consent to an increase where required. With --dry-run, prints the current, scheduled and new prices, with Apple's preview of how each change affects existing subscribers.",
     )
     .argument(
       "<subscription-id>",
@@ -1748,7 +1748,7 @@ export function createProgram(
       "--no-preserve-current-price",
       "move existing subscribers to the new price too",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1761,7 +1761,7 @@ export function createProgram(
   subscriptions
     .command("availability")
     .description(
-      "Set the territories a subscription is sold in, replacing the current list. Without --yes, prints the territories added and removed.",
+      "Set the territories a subscription is sold in, replacing the current list. With --dry-run, prints the territories added and removed.",
     )
     .argument(
       "<subscription-id>",
@@ -1783,7 +1783,7 @@ export function createProgram(
         .choices([...PLAN_TYPES])
         .default("UPFRONT"),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1814,14 +1814,14 @@ export function createProgram(
   subscriptionReviewScreenshot
     .command("upload")
     .description(
-      "Upload the review screenshot, replacing the old one. Without --yes, prints the file and the screenshot it replaces.",
+      "Upload the review screenshot, replacing the old one. With --dry-run, prints the file and the screenshot it replaces.",
     )
     .argument(
       "<subscription-id>",
       "subscription id from the subscriptions command",
     )
     .option("--file <path>", "the PNG or JPEG image (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (id: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1834,13 +1834,13 @@ export function createProgram(
   subscriptions
     .command("submit")
     .description(
-      "Submit a subscription for review. A group's first subscription is reviewed with the next app version submitted. Without --yes, prints the subscription and its state.",
+      "Submit a subscription for review. A group's first subscription is reviewed with the next app version submitted. With --dry-run, prints the subscription and its state.",
     )
     .argument(
       "<subscription-id>",
       "subscription id from the subscriptions command",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1897,7 +1897,7 @@ export function createProgram(
     intro
       .command("create")
       .description(
-        "Create an introductory offer in every territory the subscription is priced in, or those given. Without --yes, prints the offer and its price in each territory.",
+        "Create an introductory offer in every territory the subscription is priced in, or those given. With --dry-run, prints the offer and its price in each territory.",
       )
       .argument(
         "<subscription-id>",
@@ -1911,7 +1911,7 @@ export function createProgram(
     )
     .option("--start-date <date>", "when the offer starts (default: now)")
     .option("--end-date <date>", "when it ends (default: never)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1924,7 +1924,7 @@ export function createProgram(
   intro
     .command("end")
     .description(
-      "End a subscription's introductory offers, in every territory or those given: on --end-date, or at once by deleting them. Without --yes, prints the offers.",
+      "End a subscription's introductory offers, in every territory or those given: on --end-date, or at once by deleting them. With --dry-run, prints the offers.",
     )
     .argument(
       "<subscription-id>",
@@ -1936,7 +1936,7 @@ export function createProgram(
       collectList,
     )
     .option("--end-date <date>", "when they end (default: delete them now)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1956,7 +1956,7 @@ export function createProgram(
     promo
       .command("create")
       .description(
-        "Create a promotional offer priced in every territory the subscription is priced in. Without --yes, prints the offer and its prices.",
+        "Create a promotional offer priced in every territory the subscription is priced in. With --dry-run, prints the offer and its prices.",
       )
       .argument(
         "<subscription-id>",
@@ -1965,7 +1965,7 @@ export function createProgram(
       .option("--name <name>", "the reference name (required)")
       .option("--code <id>", "the offer identifier the app uses (required)"),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1978,13 +1978,13 @@ export function createProgram(
   promo
     .command("set")
     .description(
-      "Replace a paid promotional offer's prices. Without --yes, prints the offer and its new prices.",
+      "Replace a paid promotional offer's prices. With --dry-run, prints the offer and its new prices.",
     )
     .argument("<offer-id>", "offer id from subscriptions offers")
     .option(...PRICE_OPTIONS.base)
     .option(...PRICE_OPTIONS.price)
     .option(...PRICE_OPTIONS.override, collectList)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -1996,9 +1996,9 @@ export function createProgram(
 
   promo
     .command("delete")
-    .description("Delete a promotional offer. Without --yes, prints it.")
+    .description("Delete a promotional offer. With --dry-run, prints it.")
     .argument("<offer-id>", "offer id from subscriptions offers")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2016,7 +2016,7 @@ export function createProgram(
     offerCodes
       .command("create")
       .description(
-        "Create an offer code priced in every territory the subscription is priced in; then generate one-time codes or add custom codes. Without --yes, prints the offer and its prices.",
+        "Create an offer code priced in every territory the subscription is priced in; then generate one-time codes or add custom codes. With --dry-run, prints the offer and its prices.",
       )
       .argument(
         "<subscription-id>",
@@ -2039,7 +2039,7 @@ export function createProgram(
       .option("--auto-renew", "renew at the regular price afterwards")
       .option("--no-auto-renew", "end the subscription afterwards"),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2056,7 +2056,7 @@ export function createProgram(
   offerCodes
     .command("generate")
     .description(
-      "Generate a batch of one-time codes and write them to a new file (mode 600); the codes are never printed. Without --yes, prints the batch it would ask for.",
+      "Generate a batch of one-time codes and write them to a new file (mode 600); the codes are never printed. With --dry-run, prints the batch it would ask for.",
     )
     .argument("<offer-code-id>", "offer code id from subscriptions offers")
     .option("--count <number>", "how many codes (required)")
@@ -2067,7 +2067,7 @@ export function createProgram(
         .default("PRODUCTION"),
     )
     .option("--out <file>", "a new file for the codes (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerCodeId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2096,13 +2096,13 @@ export function createProgram(
   offerCodes
     .command("custom")
     .description(
-      "Add a custom code, such as SUMMER, that customers can redeem up to --count times. Without --yes, prints it.",
+      "Add a custom code, such as SUMMER, that customers can redeem up to --count times. With --dry-run, prints it.",
     )
     .argument("<offer-code-id>", "offer code id from subscriptions offers")
     .option("--code <code>", "the code customers type (required)")
     .option("--count <number>", "how many redemptions (required)")
     .option("--expires <date>", "when it expires")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerCodeId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2115,10 +2115,10 @@ export function createProgram(
   offerCodes
     .command("deactivate")
     .description(
-      "End an offer code: none of its codes can be redeemed any more, and it cannot be turned back on. Without --yes, prints it.",
+      "End an offer code: none of its codes can be redeemed any more, and it cannot be turned back on. With --dry-run, prints it.",
     )
     .argument("<offer-code-id>", "offer code id from subscriptions offers")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerCodeId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2163,7 +2163,7 @@ export function createProgram(
       winBack
         .command("create")
         .description(
-          "Create a win-back offer priced in every territory the subscription is priced in; needs --paid-months, --since-min and --start-date. Without --yes, prints the offer and its prices.",
+          "Create a win-back offer priced in every territory the subscription is priced in; needs --paid-months, --since-min and --start-date. With --dry-run, prints the offer and its prices.",
         )
         .argument(
           "<subscription-id>",
@@ -2173,7 +2173,7 @@ export function createProgram(
         .option("--offer-id <id>", "the offer identifier (required)"),
     ),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2187,11 +2187,11 @@ export function createProgram(
     winBack
       .command("set")
       .description(
-        "Change a win-back offer's eligibility, dates, priority or promotion. Without --yes, prints the current and new values.",
+        "Change a win-back offer's eligibility, dates, priority or promotion. With --dry-run, prints the current and new values.",
       )
       .argument("<offer-id>", "offer id from subscriptions offers"),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2203,9 +2203,9 @@ export function createProgram(
 
   winBack
     .command("delete")
-    .description("Delete a win-back offer. Without --yes, prints it.")
+    .description("Delete a win-back offer. With --dry-run, prints it.")
     .argument("<offer-id>", "offer id from subscriptions offers")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2228,7 +2228,7 @@ export function createProgram(
   promoted
     .command("set")
     .description(
-      "Promote products in the order given, ahead of those already promoted (--only removes the others). New ones are enabled and visible to everyone unless told otherwise. Without --yes, prints the current list and the changes.",
+      "Promote products in the order given, ahead of those already promoted (--only removes the others). New ones are enabled and visible to everyone unless told otherwise. With --dry-run, prints the current list and the changes.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -2244,7 +2244,7 @@ export function createProgram(
       "show them only to people who have the app",
     )
     .option("--only", "remove promoted products not listed")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2267,7 +2267,7 @@ export function createProgram(
   ageRating
     .command("set")
     .description(
-      "Change answers in an app info's age rating declaration, such as --answer gambling=false --answer violenceRealistic=INFREQUENT. Names are those the age-rating command lists; Apple checks the values. Only an app info being prepared or rejected accepts changes. Without --yes, prints the current and new answers. Needs a key with the App Manager role.",
+      "Change answers in an app info's age rating declaration, such as --answer gambling=false --answer violenceRealistic=INFREQUENT. Names are those the age-rating command lists; Apple checks the values. Only an app info being prepared or rejected accepts changes. With --dry-run, prints the current and new answers. Needs a key with the App Manager role.",
     )
     .argument("<app-info-id>", "app info id from the age-rating command")
     .option(
@@ -2275,12 +2275,12 @@ export function createProgram(
       "one answer, repeated for more",
       (value: string, previous: string[] = []) => [...previous, value],
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appInfoId: string, options, command: Command) => {
       await runWrite(
         command,
         setAgeRatingInput,
-        { appInfoId, answers: options.answer ?? [], yes: options.yes },
+        { appInfoId, answers: options.answer ?? [], dryRun: options.dryRun },
         setAgeRating,
       );
     });
@@ -2304,11 +2304,11 @@ export function createProgram(
   screenshots
     .command("upload")
     .description(
-      "Upload a folder of screenshots (.png, .jpg) and app previews (.mp4, .m4v, .mov) to a version: one subfolder per locale, such as en-US. A file goes to the device group its name contains, such as IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE, or for a screenshot the one its pixel size fits; previews must name it. Files are added after those already there, in file name order. Only a version being prepared or rejected accepts them, and a device group holds at most Apple's limit (10 screenshots, 3 app previews). Without --yes, prints where each file would go. Needs a key with the App Manager role.",
+      "Upload a folder of screenshots (.png, .jpg) and app previews (.mp4, .m4v, .mov) to a version: one subfolder per locale, such as en-US. A file goes to the device group its name contains, such as IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE, or for a screenshot the one its pixel size fits; previews must name it. Files are added after those already there, in file name order. Only a version being prepared or rejected accepts them, and a device group holds at most Apple's limit (10 screenshots, 3 app previews). With --dry-run, prints where each file would go. Needs a key with the App Manager role.",
     )
     .argument("<version-id>", "version id from the versions command")
     .option("--dir <folder>", "the folder of locale subfolders (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2321,7 +2321,7 @@ export function createProgram(
   screenshots
     .command("reorder")
     .description(
-      "Set the display order of one locale's screenshots, or app previews, in one device group: give all of them, in the new order. Without --yes, prints the current and new order.",
+      "Set the display order of one locale's screenshots, or app previews, in one device group: give all of them, in the new order. With --dry-run, prints the current and new order.",
     )
     .argument("<version-id>", "version id from the versions command")
     .option("--locale <locale>", "the locale, such as en-US (required)")
@@ -2334,7 +2334,7 @@ export function createProgram(
       "placement ids in the new order, comma-separated or repeated",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2353,18 +2353,18 @@ export function createProgram(
   screenshots
     .command("delete")
     .description(
-      "Remove screenshots or app previews from a version being prepared or rejected, by placement id; the files stay in the app's asset library. Without --yes, prints each one with its version and locale.",
+      "Remove screenshots or app previews from a version being prepared or rejected, by placement id; the files stay in the app's asset library. With --dry-run, prints each one with its version and locale.",
     )
     .argument(
       "<placement-id...>",
       "placement ids from the screenshots command (up to 50)",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (placements: string[], options, command: Command) => {
       await runWrite(
         command,
         deleteInput,
-        { placements, yes: options.yes },
+        { placements, dryRun: options.dryRun },
         deleteScreenshots,
       );
     });
@@ -2401,7 +2401,7 @@ export function createProgram(
   customPages
     .command("create")
     .description(
-      "Create a custom product page with its first version and one locale; add screenshots with custom-pages upload, then submit it. Apple limits how many pages an app has. Without --yes, prints the page and how many the app already has.",
+      "Create a custom product page with its first version and one locale; add screenshots with custom-pages upload, then submit it. Apple limits how many pages an app has. With --dry-run, prints the page and how many the app already has.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--name <name>", "the page's name in App Store Connect (required)")
@@ -2411,7 +2411,7 @@ export function createProgram(
     )
     .option("--promotional-text <text>", "that locale's promotional text")
     .option("--deep-link <url>", "the URL the app opens from the page")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2424,7 +2424,7 @@ export function createProgram(
   customPages
     .command("set")
     .description(
-      "Change a page version's deep link, or one locale's promotional text. Only a page version being prepared or rejected accepts changes. Without --yes, prints the current and new values.",
+      "Change a page version's deep link, or one locale's promotional text. Only a page version being prepared or rejected accepts changes. With --dry-run, prints the current and new values.",
     )
     .argument("<page-version-id>", "version id from custom-pages show")
     .option(
@@ -2433,7 +2433,7 @@ export function createProgram(
     )
     .option("--promotional-text <text>", "the promotional text")
     .option("--deep-link <url>", "the URL the app opens from the page")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2446,11 +2446,11 @@ export function createProgram(
   customPages
     .command("upload")
     .description(
-      "Upload a folder of screenshots and app previews to a page version, as screenshots upload does for a version: one subfolder per locale, each file placed by the device group in its name or its pixel size. Only a page version being prepared or rejected accepts them. Without --yes, prints where each file would go.",
+      "Upload a folder of screenshots and app previews to a page version, as screenshots upload does for a version: one subfolder per locale, each file placed by the device group in its name or its pixel size. Only a page version being prepared or rejected accepts them. With --dry-run, prints where each file would go.",
     )
     .argument("<page-version-id>", "version id from custom-pages show")
     .option("--dir <folder>", "the folder of locale subfolders (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2463,7 +2463,7 @@ export function createProgram(
   customPages
     .command("submit")
     .description(
-      "Submit a page version for App Review on its own. Refuses when the app has a review submission being prepared with other items, which would go for review too. Without --yes, prints the version and the submission it would use.",
+      "Submit a page version for App Review on its own. Refuses when the app has a review submission being prepared with other items, which would go for review too. With --dry-run, prints the version and the submission it would use.",
     )
     .argument("<page-version-id>", "version id from custom-pages show")
     .addOption(
@@ -2471,7 +2471,7 @@ export function createProgram(
         .choices([...PLATFORMS])
         .default("IOS"),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2510,7 +2510,7 @@ export function createProgram(
   pageTests
     .command("create")
     .description(
-      "Create a product page test with up to three treatments, each with a localization per --locale; add screenshots with page-tests upload, then submit it. An alternate icon must already ship in the app's binary. Without --yes, prints the test and how many of the app's tests have not ended.",
+      "Create a product page test with up to three treatments, each with a localization per --locale; add screenshots with page-tests upload, then submit it. An alternate icon must already ship in the app's binary. With --dry-run, prints the test and how many of the app's tests have not ended.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--name <name>", "the test's name in App Store Connect (required)")
@@ -2533,7 +2533,7 @@ export function createProgram(
         .choices([...PLATFORMS])
         .default("IOS"),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2551,11 +2551,11 @@ export function createProgram(
   pageTests
     .command("upload")
     .description(
-      "Upload a folder of screenshots and app previews to a treatment, as screenshots upload does for a version: one subfolder per locale, each file placed by the device group in its name or its pixel size. Only a test being prepared or rejected accepts them. Without --yes, prints where each file would go.",
+      "Upload a folder of screenshots and app previews to a treatment, as screenshots upload does for a version: one subfolder per locale, each file placed by the device group in its name or its pixel size. Only a test being prepared or rejected accepts them. With --dry-run, prints where each file would go.",
     )
     .argument("<treatment-id>", "treatment id from page-tests show")
     .option("--dir <folder>", "the folder of locale subfolders (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (treatmentId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2568,15 +2568,15 @@ export function createProgram(
   pageTests
     .command("submit")
     .description(
-      "Submit a test for App Review on its own. Refuses when the app has a review submission being prepared with other items, which would go for review too. Without --yes, prints the test and the submission it would use.",
+      "Submit a test for App Review on its own. Refuses when the app has a review submission being prepared with other items, which would go for review too. With --dry-run, prints the test and the submission it would use.",
     )
     .argument("<test-id>", "test id from the page-tests command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (testId: string, options, command: Command) => {
       await runWrite(
         command,
         pageTestWriteInput,
-        { testId, yes: options.yes },
+        { testId, dryRun: options.dryRun },
         submitPageTest,
       );
     });
@@ -2584,15 +2584,15 @@ export function createProgram(
   pageTests
     .command("start")
     .description(
-      "Start a test that App Review approved, or one that needs no review. Without --yes, prints the test.",
+      "Start a test that App Review approved, or one that needs no review. With --dry-run, prints the test.",
     )
     .argument("<test-id>", "test id from the page-tests command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (testId: string, options, command: Command) => {
       await runWrite(
         command,
         pageTestWriteInput,
-        { testId, yes: options.yes },
+        { testId, dryRun: options.dryRun },
         startPageTest,
       );
     });
@@ -2600,15 +2600,15 @@ export function createProgram(
   pageTests
     .command("stop")
     .description(
-      "Stop a running test; it cannot start again. Without --yes, prints the test.",
+      "Stop a running test; it cannot start again. With --dry-run, prints the test.",
     )
     .argument("<test-id>", "test id from the page-tests command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (testId: string, options, command: Command) => {
       await runWrite(
         command,
         pageTestWriteInput,
-        { testId, yes: options.yes },
+        { testId, dryRun: options.dryRun },
         stopPageTest,
       );
     });
@@ -2642,7 +2642,7 @@ export function createProgram(
   events
     .command("create")
     .description(
-      "Create an in-app event in its primary locale, with one schedule and that locale's name and descriptions when given; add images with events upload, then submit it. Without --yes, prints the event and how many the app already has.",
+      "Create an in-app event in its primary locale, with one schedule and that locale's name and descriptions when given; add images with events upload, then submit it. With --dry-run, prints the event and how many the app already has.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -2686,7 +2686,7 @@ export function createProgram(
     )
     .option("--event-start <date-time>", "when the event starts")
     .option("--event-end <date-time>", "when the event ends")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2699,14 +2699,14 @@ export function createProgram(
   events
     .command("set")
     .description(
-      "Change one locale's event name, short or long description, adding the locale when the event has none. Only an event in draft or rejected accepts changes. Without --yes, prints the current and new values.",
+      "Change one locale's event name, short or long description, adding the locale when the event has none. Only an event in draft or rejected accepts changes. With --dry-run, prints the current and new values.",
     )
     .argument("<event-id>", "event id from the events command")
     .option("--locale <locale>", "the locale to change, such as en-US")
     .option("--name <text>", "the event's name")
     .option("--short-description <text>", "the short description")
     .option("--long-description <text>", "the long description")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (eventId: string, options, command: Command) => {
       await runWrite(command, setEventInput, { eventId, ...options }, setEvent);
     });
@@ -2714,12 +2714,12 @@ export function createProgram(
   events
     .command("upload")
     .description(
-      "Upload a folder of event card and details page images and videos to an event, through the asset library as screenshots upload does: one subfolder per locale, each file naming EVENT_CARD_ASSET or EVENT_DETAILS_PAGE_ASSET, and its group when the type has more than one. Only an event in draft or rejected accepts them. Without --yes, prints where each file would go.",
+      "Upload a folder of event card and details page images and videos to an event, through the asset library as screenshots upload does: one subfolder per locale, each file naming EVENT_CARD_ASSET or EVENT_DETAILS_PAGE_ASSET, and its group when the type has more than one. Only an event in draft or rejected accepts them. With --dry-run, prints where each file would go.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .argument("<event-id>", "event id from the events command")
     .option("--dir <folder>", "the folder of locale subfolders (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(
       async (appId: string, eventId: string, options, command: Command) => {
         await runWrite(
@@ -2734,7 +2734,7 @@ export function createProgram(
   events
     .command("submit")
     .description(
-      "Submit an event for App Review on its own. Refuses when the app has a review submission being prepared with other items, which would go for review too. Without --yes, prints the event, the submission it would use and how many of the app's events are past review, since Apple limits how many run at once.",
+      "Submit an event for App Review on its own. Refuses when the app has a review submission being prepared with other items, which would go for review too. With --dry-run, prints the event, the submission it would use and how many of the app's events are past review, since Apple limits how many run at once.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .argument("<event-id>", "event id from the events command")
@@ -2743,7 +2743,7 @@ export function createProgram(
         .choices([...PLATFORMS])
         .default("IOS"),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(
       async (appId: string, eventId: string, options, command: Command) => {
         await runWrite(
@@ -2831,7 +2831,7 @@ export function createProgram(
   builds
     .command("upload")
     .description(
-      "Upload an .ipa or .pkg to App Store Connect through the API and print the build upload's id and state. Without --yes, checks the file and the app and prints what would be uploaded. With --wait, then waits for the build as builds wait does. Needs a key with the App Manager or Developer role.",
+      "Upload an .ipa or .pkg to App Store Connect through the API and print the build upload's id and state. With --dry-run, checks the file and the app and prints what would be uploaded. With --wait, then waits for the build as builds wait does. Needs a key with the App Manager or Developer role.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--file <path>", "the exported .ipa, or .pkg for a Mac app")
@@ -2857,7 +2857,7 @@ export function createProgram(
       "with --wait, time between checks, 10 to 300",
       "30",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       const writeErr = stderr(command);
       let failed: string | undefined;
@@ -2890,7 +2890,7 @@ export function createProgram(
   builds
     .command("compliance")
     .description(
-      "Answer a build's export compliance question so it can be tested and submitted. Without --yes, prints the build and its current answer. Setting ITSAppUsesNonExemptEncryption in Info.plist answers it for future builds. Needs a key with the App Manager role.",
+      "Answer a build's export compliance question so it can be tested and submitted. With --dry-run, prints the build and its current answer. Setting ITSAppUsesNonExemptEncryption in Info.plist answers it for future builds. Needs a key with the App Manager role.",
     )
     .argument("<build-id>", "build id from the builds command")
     .option(
@@ -2901,7 +2901,7 @@ export function createProgram(
       "--encryption",
       "the build uses non-exempt encryption; it also needs an encryption declaration in App Store Connect",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (buildId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -2909,7 +2909,7 @@ export function createProgram(
         {
           buildId,
           usesNonExemptEncryption: options.encryption,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         setBuildCompliance,
       );
@@ -2918,7 +2918,7 @@ export function createProgram(
   builds
     .command("expire")
     .description(
-      "Expire a build so testers can no longer install it from TestFlight, or with --older-than or --keep, many of an app's builds at once. This cannot be undone. Without --yes, prints every build it would expire. Needs a key with the App Manager role.",
+      "Expire a build so testers can no longer install it from TestFlight, or with --older-than or --keep, many of an app's builds at once. This cannot be undone. With --dry-run, prints every build it would expire. Needs a key with the App Manager role.",
     )
     .argument(
       "<id>",
@@ -2938,7 +2938,7 @@ export function createProgram(
         "with --older-than or --keep, only builds for this platform",
       ).choices([...PLATFORMS]),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (id: string, options, command: Command) => {
       if (options.olderThan !== undefined || options.keep !== undefined) {
         await runWrite(
@@ -2952,7 +2952,7 @@ export function createProgram(
       await runWrite(
         command,
         expireInput,
-        { buildId: id, yes: options.yes },
+        { buildId: id, dryRun: options.dryRun },
         expireBuild,
       );
     });
@@ -3041,17 +3041,17 @@ export function createProgram(
   groups
     .command("add-build")
     .description(
-      "Let a group test a build. An external group can only get a build that passed beta review. Without --yes, prints the group, the build and whether the group already has it.",
+      "Let a group test a build. An external group can only get a build that passed beta review. With --dry-run, prints the group, the build and whether the group already has it.",
     )
     .argument("<group-id>", "group id from testflight groups")
     .argument("<build-id>", "build id from the builds command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(
       async (group: string, buildId: string, options, command: Command) => {
         await runWrite(
           command,
           addBuildInput,
-          { group, buildId, yes: options.yes },
+          { group, buildId, dryRun: options.dryRun },
           addBuildToGroup,
         );
       },
@@ -3060,7 +3060,7 @@ export function createProgram(
   groups
     .command("create")
     .description(
-      "Create a TestFlight group for an app. Internal groups take App Store Connect users; external groups need beta review and can have a public link. Without --yes, prints the group it would create.",
+      "Create a TestFlight group for an app. Internal groups take App Store Connect users; external groups need beta review and can have a public link. With --dry-run, prints the group it would create.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--name <name>", "the group's name (required)")
@@ -3076,7 +3076,7 @@ export function createProgram(
       "with --public-link, cap testers at n (up to 10000)",
     )
     .option("--no-feedback", "turn off tester feedback")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, _options, command: Command) => {
       // `groups` also defines --internal, so read options with the parent's.
       const options = command.optsWithGlobals();
@@ -3096,7 +3096,7 @@ export function createProgram(
           publicLink: options.publicLink,
           publicLinkLimit: options.publicLinkLimit,
           feedback: options.feedback === false ? false : undefined,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         createGroup,
       );
@@ -3105,7 +3105,7 @@ export function createProgram(
   groups
     .command("set")
     .description(
-      "Rename a group or change its public link, public link limit or feedback setting. Only external groups have a public link. Without --yes, prints the current settings and what would change.",
+      "Rename a group or change its public link, public link limit or feedback setting. Only external groups have a public link. With --dry-run, prints the current settings and what would change.",
     )
     .argument("<group-id>", "group id from testflight groups")
     .option("--name <name>", "new name")
@@ -3118,7 +3118,7 @@ export function createProgram(
     .option("--no-public-link-limit", "remove the public link's tester limit")
     .option("--feedback", "turn tester feedback on")
     .option("--no-feedback", "turn tester feedback off")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (group: string, options, command: Command) => {
       await runWrite(command, setGroupInput, { group, ...options }, setGroup);
     });
@@ -3126,15 +3126,15 @@ export function createProgram(
   groups
     .command("delete")
     .description(
-      "Delete a TestFlight group; its testers lose access to the builds they got through it. This cannot be undone. Without --yes, prints the group.",
+      "Delete a TestFlight group; its testers lose access to the builds they got through it. This cannot be undone. With --dry-run, prints the group.",
     )
     .argument("<group-id>", "group id from testflight groups")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (group: string, options, command: Command) => {
       await runWrite(
         command,
         deleteGroupInput,
-        { group, yes: options.yes },
+        { group, dryRun: options.dryRun },
         deleteGroup,
       );
     });
@@ -3171,7 +3171,7 @@ export function createProgram(
   testers
     .command("add")
     .description(
-      "Add testers to a group by email. Someone already testing the app joins the group; anyone else gets an invitation email. Internal groups only take App Store Connect users. Without --yes, prints what would happen to each email.",
+      "Add testers to a group by email. Someone already testing the app joins the group; anyone else gets an invitation email. Internal groups only take App Store Connect users. With --dry-run, prints what would happen to each email.",
     )
     .argument("<group-id>", "group id from testflight groups")
     .option(
@@ -3179,12 +3179,12 @@ export function createProgram(
       "tester emails, comma-separated or repeated (up to 50)",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (group: string, options, command: Command) => {
       await runWrite(
         command,
         addTestersInput,
-        { group, emails: options.email ?? [], yes: options.yes },
+        { group, emails: options.email ?? [], dryRun: options.dryRun },
         addTesters,
       );
     });
@@ -3192,7 +3192,7 @@ export function createProgram(
   testers
     .command("remove")
     .description(
-      "Remove testers from a group by email; they can no longer test the group's builds. Without --yes, prints which of the emails are in the group.",
+      "Remove testers from a group by email; they can no longer test the group's builds. With --dry-run, prints which of the emails are in the group.",
     )
     .argument("<group-id>", "group id from testflight groups")
     .option(
@@ -3200,12 +3200,12 @@ export function createProgram(
       "tester emails, comma-separated or repeated (up to 50)",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (group: string, options, command: Command) => {
       await runWrite(
         command,
         removeTestersInput,
-        { group, emails: options.email ?? [], yes: options.yes },
+        { group, emails: options.email ?? [], dryRun: options.dryRun },
         removeTesters,
       );
     });
@@ -3213,7 +3213,7 @@ export function createProgram(
   testers
     .command("import")
     .description(
-      "Add the testers in a CSV file to one or more of an app's groups. The header names an email column and optionally firstName and lastName. Someone already testing the app joins the groups; anyone else is invited. Each row's result names its row number, not the email. Without --yes, prints what would happen to each row.",
+      "Add the testers in a CSV file to one or more of an app's groups. The header names an email column and optionally firstName and lastName. Someone already testing the app joins the groups; anyone else is invited. Each row's result names its row number, not the email. With --dry-run, prints what would happen to each row.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--file <path>", "the CSV file (required)")
@@ -3222,7 +3222,7 @@ export function createProgram(
       "groups to add them to, comma-separated or repeated (required)",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, _options, command: Command) => {
       // `testers` also defines --group, so read options with the parent's.
       const options = command.optsWithGlobals();
@@ -3234,7 +3234,7 @@ export function createProgram(
           appId,
           file: options.file,
           groups: options.group ?? [],
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         async (client, input) => {
           const result = await importTesters(client, input);
@@ -3298,7 +3298,7 @@ export function createProgram(
   betaInfo
     .command("set")
     .description(
-      "Set an app's beta app information for one language, creating the language if the app has none for it. Without --yes, prints the current values and what would change.",
+      "Set an app's beta app information for one language, creating the language if the app has none for it. With --dry-run, prints the current values and what would change.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--locale <locale>", "the language, such as en-US (required)")
@@ -3306,7 +3306,7 @@ export function createProgram(
     .option("--feedback-email <email>", "where testers' feedback emails go")
     .option("--marketing-url <url>", "the app's marketing URL")
     .option("--privacy-url <url>", "the app's privacy policy URL")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3318,7 +3318,7 @@ export function createProgram(
           feedbackEmail: options.feedbackEmail,
           marketingUrl: options.marketingUrl,
           privacyPolicyUrl: options.privacyUrl,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         setBetaInfo,
       );
@@ -3333,7 +3333,7 @@ export function createProgram(
   betaReviewDetails
     .command("set")
     .description(
-      "Set an app's beta app review details: the contact Apple's reviewers reach, the demo account they sign in with, and notes. The demo account password is sent to Apple but never printed. Without --yes, prints the current details and what would change.",
+      "Set an app's beta app review details: the contact Apple's reviewers reach, the demo account they sign in with, and notes. The demo account password is sent to Apple but never printed. With --dry-run, prints the current details and what would change.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--contact-first-name <name>", "contact's first name")
@@ -3351,7 +3351,7 @@ export function createProgram(
       "the demo account's password (default: ASC_DEMO_ACCOUNT_PASSWORD); never printed",
     )
     .option("--notes <text>", "notes for the reviewer")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3370,15 +3370,15 @@ export function createProgram(
   testflight
     .command("notify")
     .description(
-      'Send a build\'s "new build available" notification to the testers who can test it, for an app that does not notify them automatically. Without --yes, prints the build.',
+      'Send a build\'s "new build available" notification to the testers who can test it, for an app that does not notify them automatically. With --dry-run, prints the build.',
     )
     .argument("<build-id>", "build id from the builds command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (buildId: string, options, command: Command) => {
       await runWrite(
         command,
         notifyInput,
-        { buildId, yes: options.yes },
+        { buildId, dryRun: options.dryRun },
         notifyTesters,
       );
     });
@@ -3413,7 +3413,7 @@ export function createProgram(
   testflight
     .command("notes")
     .description(
-      "Set a build's What to Test notes for one language, which testers see in TestFlight. Without --yes, prints the current notes and the new ones.",
+      "Set a build's What to Test notes for one language, which testers see in TestFlight. With --dry-run, prints the current notes and the new ones.",
     )
     .argument("<build-id>", "build id from the builds command")
     .option(
@@ -3422,13 +3422,13 @@ export function createProgram(
     )
     .option("--body <text>", "the notes, up to 4000 characters")
     .option("--body-file <path>", "read the notes from this file")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (buildId: string, options, command: Command) => {
       const whatsNew = await readBody(command, options, "notes");
       await runWrite(
         command,
         notesInput,
-        { buildId, locale: options.locale, whatsNew, yes: options.yes },
+        { buildId, locale: options.locale, whatsNew, dryRun: options.dryRun },
         setBuildNotes,
       );
     });
@@ -3446,15 +3446,15 @@ export function createProgram(
   betaReview
     .command("submit")
     .description(
-      "Submit a build for beta app review, which it needs before external groups can test it. The app's review details (contact and, if required, demo account) must be filled in first; missing ones are named in the error. Without --yes, prints the build and any existing submission.",
+      "Submit a build for beta app review, which it needs before external groups can test it. The app's review details (contact and, if required, demo account) must be filled in first; missing ones are named in the error. With --dry-run, prints the build and any existing submission.",
     )
     .argument("<build-id>", "build id from the builds command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (buildId: string, options, command: Command) => {
       await runWrite(
         command,
         submitBetaReviewInput,
-        { buildId, yes: options.yes },
+        { buildId, dryRun: options.dryRun },
         submitBetaReview,
       );
     });
@@ -3492,18 +3492,18 @@ export function createProgram(
   reviews
     .command("reply")
     .description(
-      "Post a public developer response to a review, replacing your existing one. Without --yes, prints the review and the reply it would post. Needs a key with the App Manager or Customer Support role.",
+      "Post a public developer response to a review, replacing your existing one. With --dry-run, prints the review and the reply it would post. Needs a key with the App Manager or Customer Support role.",
     )
     .argument("<review-id>", "review id from the reviews command")
     .option("--body <text>", "the reply text")
     .option("--body-file <path>", "read the reply text from this file")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (reviewId: string, options, command: Command) => {
       const body = await readBody(command, options, "reply text");
       await runWrite(
         command,
         replyInput,
-        { reviewId, body, yes: options.yes },
+        { reviewId, body, dryRun: options.dryRun },
         replyToReview,
       );
     });
@@ -3511,15 +3511,15 @@ export function createProgram(
   reviews
     .command("delete-reply")
     .description(
-      "Delete your developer response to a review. Without --yes, prints the review and the response it would delete.",
+      "Delete your developer response to a review. With --dry-run, prints the review and the response it would delete.",
     )
     .argument("<review-id>", "review id from the reviews command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (reviewId: string, options, command: Command) => {
       await runWrite(
         command,
         deleteReplyInput,
-        { reviewId, yes: options.yes },
+        { reviewId, dryRun: options.dryRun },
         deleteReviewReply,
       );
     });
@@ -3566,10 +3566,10 @@ export function createProgram(
     group
       .command("delete")
       .description(
-        `Delete a ${kind.label}. Apple may refuse one that has been live${kind.archivable ? "; archive it with set --archived true instead" : ""}. Without --yes, prints it with its newest version.`,
+        `Delete a ${kind.label}. Apple may refuse one that has been live${kind.archivable ? "; archive it with set --archived true instead" : ""}. With --dry-run, prints it with its newest version.`,
       )
       .argument("<id>", `${kind.label} id from the game-center command`)
-      .option(...YES)
+      .option(...DRY_RUN)
       .action(async (id: string, options, command: Command) => {
         await runWrite(
           command,
@@ -3581,11 +3581,11 @@ export function createProgram(
     group
       .command("delete-locale")
       .description(
-        `Remove one locale's localization and image from a ${kind.label}, starting a new version when the newest is live. Without --yes, prints the localization.`,
+        `Remove one locale's localization and image from a ${kind.label}, starting a new version when the newest is live. With --dry-run, prints the localization.`,
       )
       .argument("<id>", `${kind.label} id from the game-center command`)
       .option("--locale <locale>", "the locale to remove, such as en-US")
-      .option(...YES)
+      .option(...DRY_RUN)
       .action(async (id: string, options, command: Command) => {
         await runWrite(
           command,
@@ -3597,12 +3597,12 @@ export function createProgram(
     group
       .command("upload-image")
       .description(
-        `Upload one locale's ${kind.label} image (PNG or JPEG), replacing the one it has and starting a new version when the newest is live. Without --yes, prints the file and the image it replaces.`,
+        `Upload one locale's ${kind.label} image (PNG or JPEG), replacing the one it has and starting a new version when the newest is live. With --dry-run, prints the file and the image it replaces.`,
       )
       .argument("<id>", `${kind.label} id from the game-center command`)
       .option("--locale <locale>", "the locale, such as en-US")
       .option("--file <path>", "the image file (required)")
-      .option(...YES)
+      .option(...DRY_RUN)
       .action(async (id: string, options, command: Command) => {
         await runWrite(
           command,
@@ -3686,7 +3686,7 @@ export function createProgram(
       leaderboards
         .command("create")
         .description(
-          "Create a leaderboard on the app's Game Center, or its group's, with its first locale when given. Without --yes, prints it and how many the app has.",
+          "Create a leaderboard on the app's Game Center, or its group's, with its first locale when given. With --dry-run, prints it and how many the app has.",
         )
         .argument("<app-id>", "numeric app ID from the apps command")
         .option("--vendor-id <id>", "the identifier the game uses (required)")
@@ -3697,7 +3697,7 @@ export function createProgram(
       true,
     ).option(...LOCALE_OPTION),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3711,7 +3711,7 @@ export function createProgram(
       leaderboards
         .command("set")
         .description(
-          "Change a leaderboard's attributes, or one locale's name, description and score format (adding the locale when it has none). Without --yes, prints the current and new values.",
+          "Change a leaderboard's attributes, or one locale's name, description and score format (adding the locale when it has none). With --dry-run, prints the current and new values.",
         )
         .argument("<id>", "leaderboard id from the game-center command")
         .option("--reference-name <name>", "its name in App Store Connect")
@@ -3719,7 +3719,7 @@ export function createProgram(
       false,
     ).option(...LOCALE_OPTION),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (id: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3732,7 +3732,7 @@ export function createProgram(
   leaderboardSets
     .command("create")
     .description(
-      "Create a leaderboard set on the app's Game Center, or its group's, with its leaderboards and first locale when given. Without --yes, prints it and how many the app has.",
+      "Create a leaderboard set on the app's Game Center, or its group's, with its leaderboards and first locale when given. With --dry-run, prints it and how many the app has.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--vendor-id <id>", "the identifier the game uses (required)")
@@ -3746,7 +3746,7 @@ export function createProgram(
     )
     .option(...LOCALE_OPTION)
     .option("--name <text>", "the set's name in that locale")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3758,13 +3758,13 @@ export function createProgram(
   leaderboardSets
     .command("set")
     .description(
-      "Change a leaderboard set's reference name, or one locale's name (adding the locale when it has none). Without --yes, prints the current and new values.",
+      "Change a leaderboard set's reference name, or one locale's name (adding the locale when it has none). With --dry-run, prints the current and new values.",
     )
     .argument("<id>", "leaderboard set id from the game-center command")
     .option("--reference-name <name>", "its name in App Store Connect")
     .option(...LOCALE_OPTION)
     .option("--name <text>", "the set's name in that locale")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (id: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3777,14 +3777,14 @@ export function createProgram(
     leaderboardSets
       .command(action)
       .description(
-        `${action === "add" ? "Add leaderboards to" : "Remove leaderboards from"} a leaderboard set. Without --yes, prints the set's leaderboards and which would change.`,
+        `${action === "add" ? "Add leaderboards to" : "Remove leaderboards from"} a leaderboard set. With --dry-run, prints the set's leaderboards and which would change.`,
       )
       .argument("<id>", "leaderboard set id from the game-center command")
       .option(
         "--leaderboards <ids>",
         "leaderboard ids, comma-separated (required)",
       )
-      .option(...YES)
+      .option(...DRY_RUN)
       .action(async (id: string, options, command: Command) => {
         await runWrite(
           command,
@@ -3811,7 +3811,7 @@ export function createProgram(
       achievements
         .command("create")
         .description(
-          "Create an achievement on the app's Game Center, or its group's, with its first locale when given (name and both descriptions). Without --yes, prints it and how many the app has.",
+          "Create an achievement on the app's Game Center, or its group's, with its first locale when given (name and both descriptions). With --dry-run, prints it and how many the app has.",
         )
         .argument("<app-id>", "numeric app ID from the apps command")
         .option("--vendor-id <id>", "the identifier the game uses (required)")
@@ -3821,7 +3821,7 @@ export function createProgram(
         ),
     ).option(...LOCALE_OPTION),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3835,14 +3835,14 @@ export function createProgram(
       achievements
         .command("set")
         .description(
-          "Change an achievement's attributes, or one locale's name and descriptions (adding the locale needs all three). Without --yes, prints the current and new values.",
+          "Change an achievement's attributes, or one locale's name and descriptions (adding the locale needs all three). With --dry-run, prints the current and new values.",
         )
         .argument("<id>", "achievement id from the game-center command")
         .option("--reference-name <name>", "its name in App Store Connect")
         .option("--archived <true|false>", "archive it, or bring it back"),
     ).option(...LOCALE_OPTION),
   )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (id: string, options, command: Command) => {
       await runWrite(
         command,
@@ -3938,7 +3938,7 @@ export function createProgram(
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--one-time", "a one-time snapshot instead of ongoing reports")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -4048,7 +4048,7 @@ export function createProgram(
   certificates
     .command("create")
     .description(
-      `Create a certificate from a new RSA 2048 private key, writing the key and the certificate to the files you name. The key is never printed. Without --yes, checks the files and lists the existing certificates of that type. ${TEAM_KEY}`,
+      `Create a certificate from a new RSA 2048 private key, writing the key and the certificate to the files you name. The key is never printed. With --dry-run, checks the files and lists the existing certificates of that type. ${TEAM_KEY}`,
     )
     .addOption(
       new Option("--type <type>", "certificate type (required)").choices([
@@ -4058,7 +4058,7 @@ export function createProgram(
     .option(...KEY_OUT)
     .option(...CERT_OUT)
     .option(...COMMON_NAME)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (_options, command: Command) => {
       // `certificates` also has --type, so Commander gives it the value.
       await runWrite(
@@ -4072,7 +4072,7 @@ export function createProgram(
   certificates
     .command("renew")
     .description(
-      `Create a replacement for an expiring certificate: a new certificate of the same type from a new private key. The old one keeps working until it expires or is revoked. Without --yes, prints the certificate it replaces. ${TEAM_KEY}`,
+      `Create a replacement for an expiring certificate: a new certificate of the same type from a new private key. The old one keeps working until it expires or is revoked. With --dry-run, prints the certificate it replaces. ${TEAM_KEY}`,
     )
     .argument(
       "<certificate-id>",
@@ -4081,7 +4081,7 @@ export function createProgram(
     .option(...KEY_OUT)
     .option(...CERT_OUT)
     .option(...COMMON_NAME)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (certificateId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -4094,18 +4094,18 @@ export function createProgram(
   certificates
     .command("revoke")
     .description(
-      `Revoke a certificate. This cannot be undone and makes every profile that includes it invalid; without --yes, prints the certificate and those profiles. ${TEAM_KEY}`,
+      `Revoke a certificate. This cannot be undone and makes every profile that includes it invalid; with --dry-run, prints the certificate and those profiles. ${TEAM_KEY}`,
     )
     .argument(
       "<certificate-id>",
       "certificate id from the certificates command",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (certificateId: string, options, command: Command) => {
       await runWrite(
         command,
         revokeCertificateInput,
-        { certificateId, yes: options.yes },
+        { certificateId, dryRun: options.dryRun },
         revokeCertificate,
       );
     });
@@ -4130,7 +4130,7 @@ export function createProgram(
   profiles
     .command("create")
     .description(
-      `Create a provisioning profile for a bundle ID and certificates (and, for development and ad hoc profiles, devices) and write it to --out. Without --yes, prints what it would create. ${TEAM_KEY}`,
+      `Create a provisioning profile for a bundle ID and certificates (and, for development and ad hoc profiles, devices) and write it to --out. With --dry-run, prints what it would create. ${TEAM_KEY}`,
     )
     .option(
       "--name <name>",
@@ -4159,7 +4159,7 @@ export function createProgram(
       "--out <path>",
       "new file for the profile; never overwritten (required)",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (_options, command: Command) => {
       // `profiles` also has --type and --name, so Commander gives it those values.
       const options = command.optsWithGlobals();
@@ -4174,7 +4174,7 @@ export function createProgram(
   profiles
     .command("renew")
     .description(
-      `Replace an invalid or expiring profile: deletes it and creates one with the same name, type, bundle ID, certificates and devices (or the ones you give), written to --out. Without --yes, prints the profile it replaces and what it would create. ${TEAM_KEY}`,
+      `Replace an invalid or expiring profile: deletes it and creates one with the same name, type, bundle ID, certificates and devices (or the ones you give), written to --out. With --dry-run, prints the profile it replaces and what it would create. ${TEAM_KEY}`,
     )
     .argument("<profile-id>", "profile id from the profiles command")
     .option(
@@ -4191,7 +4191,7 @@ export function createProgram(
       "--out <path>",
       "new file for the profile; never overwritten (required)",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (profileId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -4204,15 +4204,15 @@ export function createProgram(
   profiles
     .command("delete")
     .description(
-      `Delete a provisioning profile. This cannot be undone; without --yes, prints the profile. ${TEAM_KEY}`,
+      `Delete a provisioning profile. This cannot be undone; with --dry-run, prints the profile. ${TEAM_KEY}`,
     )
     .argument("<profile-id>", "profile id from the profiles command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (profileId: string, options, command: Command) => {
       await runWrite(
         command,
         deleteProfileInput,
-        { profileId, yes: options.yes },
+        { profileId, dryRun: options.dryRun },
         deleteProfile,
       );
     });
@@ -4239,7 +4239,7 @@ export function createProgram(
   bundleIds
     .command("create")
     .description(
-      `Register a bundle ID. Without --yes, checks that the identifier is free. ${TEAM_KEY}`,
+      `Register a bundle ID. With --dry-run, checks that the identifier is free. ${TEAM_KEY}`,
     )
     .option(
       "--identifier <bundle-id>",
@@ -4254,7 +4254,7 @@ export function createProgram(
         ...BUNDLE_ID_PLATFORMS,
       ]),
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (_options, command: Command) => {
       // `bundle-ids` also has --identifier and --platform.
       await runWrite(
@@ -4291,7 +4291,7 @@ export function createProgram(
   bundleIds
     .command("enable")
     .description(
-      `Turn on a capability for a bundle ID, with --setting KEY=OPTION where it has settings. Existing profiles do not pick it up until renewed. Without --yes, prints the current capabilities. ${TEAM_KEY}`,
+      `Turn on a capability for a bundle ID, with --setting KEY=OPTION where it has settings. Existing profiles do not pick it up until renewed. With --dry-run, prints the current capabilities. ${TEAM_KEY}`,
     )
     .argument(
       "<bundle-id-id>",
@@ -4303,7 +4303,7 @@ export function createProgram(
       "a setting such as ICLOUD_VERSION=XCODE_6 or APPLE_ID_AUTH_APP_CONSENT=PRIMARY_APP_CONSENT; repeatable",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (bundleIdId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -4316,14 +4316,14 @@ export function createProgram(
   bundleIds
     .command("disable")
     .description(
-      `Turn off a capability for a bundle ID. Without --yes, prints the capability. ${TEAM_KEY}`,
+      `Turn off a capability for a bundle ID. With --dry-run, prints the capability. ${TEAM_KEY}`,
     )
     .argument(
       "<bundle-id-id>",
       "bundle ID resource id from the bundle-ids command",
     )
     .addOption(CAPABILITY)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (bundleIdId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -4353,7 +4353,7 @@ export function createProgram(
   devices
     .command("register")
     .description(
-      `Register a device (--name and --udid) or every device in --file, skipping UDIDs already registered. Each counts against the yearly device limit and cannot be removed until the membership year renews. Without --yes, prints what it would register. ${TEAM_KEY}`,
+      `Register a device (--name and --udid) or every device in --file, skipping UDIDs already registered. Each counts against the yearly device limit and cannot be removed until the membership year renews. With --dry-run, prints what it would register. ${TEAM_KEY}`,
     )
     .option("--name <name>", "the device's name")
     .option("--udid <udid>", "the device's UDID")
@@ -4367,7 +4367,7 @@ export function createProgram(
       "--file <path>",
       "a file with one UDID,name[,platform] per line (comma or tab separated, platform ios or mac)",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (_options, command: Command) => {
       // `devices` also has --name and --platform.
       await runWrite(
@@ -4395,7 +4395,7 @@ export function createProgram(
   signing
     .command("sync")
     .description(
-      `Make the store hold a usable certificate of --type and, for each --bundle-id, a --profile-type profile signed by it, creating or renewing what is missing, invalid or expiring, then write the decrypted files to --out-dir (readable only by you). The passphrase comes from ASC_SIGNING_PASSPHRASE or --passphrase-env. --readonly never creates anything and needs no --yes. Without --yes, prints the plan. ${TEAM_KEY}`,
+      `Make the store hold a usable certificate of --type and, for each --bundle-id, a --profile-type profile signed by it, creating or renewing what is missing, invalid or expiring, then write the decrypted files to --out-dir (readable only by you). The passphrase comes from ASC_SIGNING_PASSPHRASE or --passphrase-env. --readonly never creates anything. With --dry-run, prints the plan. ${TEAM_KEY}`,
     )
     .option(...STORE[0])
     .option(...STORE[1])
@@ -4433,7 +4433,7 @@ export function createProgram(
       "ASC_SIGNING_PASSPHRASE",
     )
     .option(...COMMON_NAME)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runWrite(command, syncSigningInput, options, syncSigning);
     });
@@ -4441,7 +4441,7 @@ export function createProgram(
   signing
     .command("nuke")
     .description(
-      `Revoke every certificate of --type on the team, delete every profile of each --profile-type, and remove them from the store. This cannot be undone; without --yes, lists what it would remove. ${TEAM_KEY}`,
+      `Revoke every certificate of --type on the team, delete every profile of each --profile-type, and remove them from the store. This cannot be undone; with --dry-run, lists what it would remove. ${TEAM_KEY}`,
     )
     .option(...STORE[0])
     .option(...STORE[1])
@@ -4455,7 +4455,7 @@ export function createProgram(
       "profile types to delete too; repeat or comma-separate",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runWrite(command, nukeSigningInput, options, nukeSigning);
     });
@@ -4468,7 +4468,7 @@ export function createProgram(
   signing
     .command("install")
     .description(
-      "macOS only: import a certificate and its private key (from certificates create or signing sync) into a keychain, created with --create-keychain for CI, unlock it, let codesign use the key without a prompt and add it to the search list; copy profiles to Xcode's profiles directory. The keychain password comes from ASC_KEYCHAIN_PASSWORD or --password-env. Without --yes, checks the files. Needs no App Store Connect key.",
+      "macOS only: import a certificate and its private key (from certificates create or signing sync) into a keychain, created with --create-keychain for CI, unlock it, let codesign use the key without a prompt and add it to the search list; copy profiles to Xcode's profiles directory. The keychain password comes from ASC_KEYCHAIN_PASSWORD or --password-env. With --dry-run, checks the files. Needs no App Store Connect key.",
     )
     .option(...KEYCHAIN)
     .option("--create-keychain", "create the keychain; it must not exist")
@@ -4488,7 +4488,7 @@ export function createProgram(
       "--profiles-dir <path>",
       "where to install profiles (default: ~/Library/Developer/Xcode/UserData/Provisioning Profiles)",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runLocalWrite(
         command,
@@ -4501,10 +4501,10 @@ export function createProgram(
   signing
     .command("uninstall")
     .description(
-      "macOS only: remove a keychain made by signing install from the search list and delete it. Never deletes the login keychain. Without --yes, prints the keychain.",
+      "macOS only: remove a keychain made by signing install from the search list and delete it. Never deletes the login keychain. With --dry-run, prints the keychain.",
     )
     .option(...KEYCHAIN)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runLocalWrite(
         command,
@@ -4627,7 +4627,7 @@ export function createProgram(
   workflows
     .command("set")
     .description(
-      "Change a workflow's name, description, project or workspace path, whether it is enabled and whether its builds are clean. Without --yes, prints the current and new values. Needs a key whose role can edit Xcode Cloud workflows.",
+      "Change a workflow's name, description, project or workspace path, whether it is enabled and whether its builds are clean. With --dry-run, prints the current and new values. Needs a key whose role can edit Xcode Cloud workflows.",
     )
     .argument("<workflow-id>", "workflow id from xcode-cloud workflows")
     .option("--name <name>", "the workflow's name")
@@ -4640,7 +4640,7 @@ export function createProgram(
     .option("--no-enabled", "disable the workflow")
     .option("--clean", "make every build clean, without cached derived data")
     .option("--no-clean", "let builds use cached derived data")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (workflowId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -4652,7 +4652,7 @@ export function createProgram(
           containerFilePath: options.project,
           isEnabled: options.enabled,
           clean: options.clean,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         setWorkflow,
       );
@@ -4703,7 +4703,7 @@ export function createProgram(
   notarize
     .command("submit")
     .description(
-      "Upload a .zip, .pkg or .dmg for notarization and print the submission's id and status. Without --yes, checks the file and prints its name, size and SHA-256. With --wait, waits until Apple finishes and exits 1 unless the status is Accepted; progress goes to stderr.",
+      "Upload a .zip, .pkg or .dmg for notarization and print the submission's id and status. With --dry-run, checks the file and prints its name, size and SHA-256. With --wait, waits until Apple finishes and exits 1 unless the status is Accepted; progress goes to stderr.",
     )
     .argument("<file>", "the .zip, .pkg or .dmg to notarize")
     .option("--wait", "after uploading, wait until notarization finishes")
@@ -4713,7 +4713,7 @@ export function createProgram(
       "with --wait, time between checks, 10 to 300",
       "30",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (file: string, options, command: Command) => {
       if (!requireTeamKey(command, "Notarization needs")) return;
       const writeErr = stderr(command);
@@ -4787,7 +4787,7 @@ export function createProgram(
   program
     .command("api")
     .description(
-      "Send a request to the App Store Connect API with your key and print Apple's JSON response: an escape hatch for endpoints and fields no command covers. Only paths on api.appstoreconnect.apple.com are accepted. GET runs directly; POST, PATCH and DELETE change nothing without --yes.",
+      "Send a request to the App Store Connect API with your key and print Apple's JSON response: an escape hatch for endpoints and fields no command covers. Only paths on api.appstoreconnect.apple.com are accepted. With --dry-run, POST, PATCH and DELETE only print the request.",
     )
     .addArgument(
       new Argument("<method>", "HTTP method").choices([...API_METHODS]),
@@ -4806,7 +4806,7 @@ export function createProgram(
       "the JSON body for POST, PATCH or DELETE, from a file, or - for stdin",
     )
     .option("--paginate", "GET only: follow links.next and join every page")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (method: string, path: string, options, command: Command) => {
       let body: string | undefined;
       if (options.body !== undefined) {
@@ -4832,9 +4832,9 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Update asc and aso in their checkout: git pull (fast-forward only), bun install and bun run build in the clone asc runs from. Without --yes, prints the checkout and the steps.",
+      "Update asc and aso in their checkout: git pull (fast-forward only), bun install and bun run build in the clone asc runs from. With --dry-run, prints the checkout and the steps.",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runLocalWrite(command, updateInput, options, (input) =>
         updateCheckout(input, runStep),
@@ -4912,7 +4912,7 @@ export function createProgram(
   const start = xcodeCloud
     .command("start")
     .description(
-      "Start a workflow on a branch, tag or open pull request of its repository and print the new run. Without --yes, prints the workflow and the reference it would build. Uses Xcode Cloud compute hours.",
+      "Start a workflow on a branch, tag or open pull request of its repository and print the new run. With --dry-run, prints the workflow and the reference it would build. Uses Xcode Cloud compute hours.",
     )
     .argument("<workflow-id>", "workflow id from xcode-cloud workflows")
     .option("--branch <name>", "build this branch")
@@ -4920,7 +4920,7 @@ export function createProgram(
     .option("--pull-request <number>", "build this open pull request")
     .option("--clean", "start a clean build, without cached derived data");
   waitOptions(start)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (workflowId: string, options, command: Command) => {
       await startAndWait(
         command,
@@ -4933,12 +4933,12 @@ export function createProgram(
   const rerun = xcodeCloud
     .command("rerun")
     .description(
-      "Rebuild an earlier run (same workflow and commit) and print the new run. Without --yes, prints the run it would rebuild. Uses Xcode Cloud compute hours.",
+      "Rebuild an earlier run (same workflow and commit) and print the new run. With --dry-run, prints the run it would rebuild. Uses Xcode Cloud compute hours.",
     )
     .argument("<run-id>", "run id from xcode-cloud runs")
     .option("--clean", "start a clean build, without cached derived data");
   waitOptions(rerun)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (runId: string, options, command: Command) => {
       await startAndWait(command, rerunInput, { runId, ...options }, rerunRun);
     });
@@ -4973,7 +4973,7 @@ export function createProgram(
   users
     .command("invite")
     .description(
-      "Invite someone to the team with roles and, with --app, only those apps (without it they see all apps). Without --yes, prints the invitation.",
+      "Invite someone to the team with roles and, with --app, only those apps (without it they see all apps). With --dry-run, prints the invitation.",
     )
     .option("--email <email>", "their email address (required)")
     .option("--first-name <name>", "their first name (required)")
@@ -4992,7 +4992,7 @@ export function createProgram(
       "--provisioning",
       "let them manage certificates, identifiers and profiles",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (_options, command: Command) => {
       // `users` also defines --role and --app, so Commander may hand them to the parent.
       const options = command.optsWithGlobals();
@@ -5011,7 +5011,7 @@ export function createProgram(
   users
     .command("set")
     .description(
-      "Change a user's roles, visible apps or provisioning access; --role and --app replace the current lists. Without --yes, prints the user and the change.",
+      "Change a user's roles, visible apps or provisioning access; --role and --app replace the current lists. With --dry-run, prints the user and the change.",
     )
     .argument("<user-id>", "user id from the users command")
     .option(
@@ -5027,7 +5027,7 @@ export function createProgram(
     .option("--all-apps", "let them see all apps")
     .option("--provisioning", "let them manage certificates and profiles")
     .option("--no-provisioning", "stop them managing certificates and profiles")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (userId: string, _options, command: Command) => {
       const options = command.optsWithGlobals();
       await runWrite(
@@ -5046,15 +5046,15 @@ export function createProgram(
   users
     .command("remove")
     .description(
-      "Remove a user from the team. This cannot be undone: they would need a new invitation. Without --yes, prints the user.",
+      "Remove a user from the team. This cannot be undone: they would need a new invitation. With --dry-run, prints the user.",
     )
     .argument("<user-id>", "user id from the users command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (userId: string, options, command: Command) => {
       await runWrite(
         command,
         removeUserInput,
-        { userId, yes: options.yes },
+        { userId, dryRun: options.dryRun },
         removeUser,
       );
     });
@@ -5090,15 +5090,15 @@ export function createProgram(
   invitations
     .command("cancel")
     .description(
-      "Cancel a pending invitation so its link stops working. Without --yes, prints the invitation.",
+      "Cancel a pending invitation so its link stops working. With --dry-run, prints the invitation.",
     )
     .argument("<invitation-id>", "invitation id from users invitations")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (invitationId: string, options, command: Command) => {
       await runWrite(
         command,
         cancelInvitationInput,
-        { invitationId, yes: options.yes },
+        { invitationId, dryRun: options.dryRun },
         cancelInvitation,
       );
     });
@@ -5124,7 +5124,7 @@ export function createProgram(
   sandboxTesters
     .command("set")
     .description(
-      "Change a sandbox tester's storefront, subscription renewal rate or interrupted purchases. Without --yes, prints the tester and the change.",
+      "Change a sandbox tester's storefront, subscription renewal rate or interrupted purchases. With --dry-run, prints the tester and the change.",
     )
     .argument("<tester-id>", "tester id from sandbox testers")
     .option(
@@ -5139,7 +5139,7 @@ export function createProgram(
     )
     .option("--interrupt-purchases", "interrupt purchases, to test that flow")
     .option("--no-interrupt-purchases", "stop interrupting purchases")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (testerId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5152,15 +5152,15 @@ export function createProgram(
   sandboxTesters
     .command("clear-history")
     .description(
-      "Clear sandbox testers' purchase history so they can buy non-consumables and introductory offers again. This cannot be undone. Without --yes, prints the testers.",
+      "Clear sandbox testers' purchase history so they can buy non-consumables and introductory offers again. This cannot be undone. With --dry-run, prints the testers.",
     )
     .argument("<tester-ids...>", "tester ids from sandbox testers")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (testerIds: string[], options, command: Command) => {
       await runWrite(
         command,
         clearHistoryInput,
-        { testerIds, yes: options.yes },
+        { testerIds, dryRun: options.dryRun },
         clearSandboxHistory,
       );
     });
@@ -5190,7 +5190,7 @@ export function createProgram(
   webhooks
     .command("create")
     .description(
-      "Create a webhook that App Store Connect calls on the given events. The signing secret comes from --secret-env or is generated into --secret-out, never printed. Without --yes, prints the webhook and writes nothing.",
+      "Create a webhook that App Store Connect calls on the given events. The signing secret comes from --secret-env or is generated into --secret-out, never printed. With --dry-run, prints the webhook and writes nothing.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--name <name>", "a name for the webhook (required)")
@@ -5199,7 +5199,7 @@ export function createProgram(
     .option("--disabled", "create it disabled")
     .option(...SECRET_ENV)
     .option(...SECRET_OUT)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5217,7 +5217,7 @@ export function createProgram(
   webhooks
     .command("set")
     .description(
-      "Change a webhook's name, URL, events (--event replaces the list) or enabled state, or rotate its signing secret. Without --yes, prints the webhook and the change.",
+      "Change a webhook's name, URL, events (--event replaces the list) or enabled state, or rotate its signing secret. With --dry-run, prints the webhook and the change.",
     )
     .argument("<webhook-id>", "webhook id from the webhooks command")
     .option("--name <name>", "a new name")
@@ -5227,7 +5227,7 @@ export function createProgram(
     .option("--disable", "disable it")
     .option(...SECRET_ENV)
     .option(...SECRET_OUT)
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (webhookId: string, options, command: Command) => {
       if (options.enable && options.disable) {
         command.error("[invalid_input] Give --enable or --disable, not both.");
@@ -5249,15 +5249,15 @@ export function createProgram(
   webhooks
     .command("delete")
     .description(
-      "Delete a webhook; App Store Connect stops calling its URL. Without --yes, prints the webhook.",
+      "Delete a webhook; App Store Connect stops calling its URL. With --dry-run, prints the webhook.",
     )
     .argument("<webhook-id>", "webhook id from the webhooks command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (webhookId: string, options, command: Command) => {
       await runWrite(
         command,
         webhookActionInput,
-        { webhookId, yes: options.yes },
+        { webhookId, dryRun: options.dryRun },
         deleteWebhook,
       );
     });
@@ -5265,15 +5265,15 @@ export function createProgram(
   webhooks
     .command("ping")
     .description(
-      "Send a test event to a webhook's URL; see the result with webhooks deliveries. Without --yes, prints the webhook.",
+      "Send a test event to a webhook's URL; see the result with webhooks deliveries. With --dry-run, prints the webhook.",
     )
     .argument("<webhook-id>", "webhook id from the webhooks command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (webhookId: string, options, command: Command) => {
       await runWrite(
         command,
         webhookActionInput,
-        { webhookId, yes: options.yes },
+        { webhookId, dryRun: options.dryRun },
         pingWebhook,
       );
     });
@@ -5308,15 +5308,15 @@ export function createProgram(
   deliveries
     .command("redeliver")
     .description(
-      "Send a delivery's event to its webhook again, as a new delivery. Without --yes, only names the delivery.",
+      "Send a delivery's event to its webhook again, as a new delivery. With --dry-run, only names the delivery.",
     )
     .argument("<delivery-id>", "delivery id from webhooks deliveries")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (deliveryId: string, options, command: Command) => {
       await runWrite(
         command,
         redeliverInput,
-        { deliveryId, yes: options.yes },
+        { deliveryId, dryRun: options.dryRun },
         redeliver,
       );
     });
@@ -5367,7 +5367,7 @@ export function createProgram(
         ),
       )
       .addOption(bool("--pre-order", "whether it is on pre-order"))
-      .option(...YES);
+      .option(...DRY_RUN);
   }
 
   /** Commander's option names to the API's. */
@@ -5408,7 +5408,7 @@ export function createProgram(
     nominations
       .command("create")
       .description(
-        "Create a draft nomination for one or more apps; send it with nominations submit. Without --yes, prints the nomination and the apps it names.",
+        "Create a draft nomination for one or more apps; send it with nominations submit. With --dry-run, prints the nomination and the apps it names.",
       )
       .option(
         "--app <app-id>",
@@ -5429,7 +5429,7 @@ export function createProgram(
     nominations
       .command("set")
       .description(
-        "Change a draft nomination's fields; --events replaces its in-app events. Without --yes, prints the nomination and the new values.",
+        "Change a draft nomination's fields; --events replaces its in-app events. With --dry-run, prints the nomination and the new values.",
       )
       .argument(
         "<nomination-id>",
@@ -5447,15 +5447,15 @@ export function createProgram(
   nominations
     .command("submit")
     .description(
-      "Send a draft nomination to Apple. Refuses one whose publish date has passed. Without --yes, prints the nomination.",
+      "Send a draft nomination to Apple. Refuses one whose publish date has passed. With --dry-run, prints the nomination.",
     )
     .argument("<nomination-id>", "nomination id from the nominations command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (nominationId: string, options, command: Command) => {
       await runWrite(
         command,
         submitNominationInput,
-        { nominationId, yes: options.yes },
+        { nominationId, dryRun: options.dryRun },
         submitNomination,
       );
     });
@@ -5480,7 +5480,7 @@ export function createProgram(
   backgroundAssets
     .command("upload")
     .description(
-      "Upload a new version of an asset pack: Apple numbers the version, the archive (and --manifest, if given) is sent in the parts Apple lists, then Apple processes it; follow it with background-assets wait. Without --yes, prints the pack, its newest version and the files.",
+      "Upload a new version of an asset pack: Apple numbers the version, the archive (and --manifest, if given) is sent in the parts Apple lists, then Apple processes it; follow it with background-assets wait. With --dry-run, prints the pack, its newest version and the files.",
     )
     .argument(
       "<asset-pack-id>",
@@ -5488,7 +5488,7 @@ export function createProgram(
     )
     .option("--file <path>", "the asset pack archive (required)")
     .option("--manifest <path>", "the asset pack's manifest, if it has one")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (packId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5567,7 +5567,7 @@ export function createProgram(
     .description("An App Clip's default experience.")
     .command("set")
     .description(
-      "Change a default experience's --action, or one locale's --subtitle, adding the locale when it has none. Without --yes, prints the experience and the new values.",
+      "Change a default experience's --action, or one locale's --subtitle, adding the locale when it has none. With --dry-run, prints the experience and the new values.",
     )
     .argument(
       "<experience-id>",
@@ -5579,7 +5579,7 @@ export function createProgram(
       "the App Clip card's subtitle, up to 56 characters",
     )
     .addOption(action())
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (experienceId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5594,7 +5594,7 @@ export function createProgram(
     .description("A default experience's App Clip card header image.")
     .command("upload")
     .description(
-      "Upload one locale's App Clip card header image (PNG or JPEG), replacing the one it has: the old image is deleted, the new one reserved, sent in the parts Apple lists and committed. Without --yes, prints the file and the image it replaces.",
+      "Upload one locale's App Clip card header image (PNG or JPEG), replacing the one it has: the old image is deleted, the new one reserved, sent in the parts Apple lists and committed. With --dry-run, prints the file and the image it replaces.",
     )
     .argument(
       "<experience-id>",
@@ -5602,7 +5602,7 @@ export function createProgram(
     )
     .option("--locale <locale>", "the locale, such as en-US (required)")
     .option("--file <path>", "the image (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (experienceId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5617,7 +5617,7 @@ export function createProgram(
     .description("The App Review details of a default experience.")
     .command("set")
     .description(
-      "Set the invocation URLs App Review opens to try a default experience, replacing the current ones. Without --yes, prints the current and new URLs.",
+      "Set the invocation URLs App Review opens to try a default experience, replacing the current ones. With --dry-run, prints the current and new URLs.",
     )
     .argument(
       "<experience-id>",
@@ -5628,7 +5628,7 @@ export function createProgram(
       "a URL that opens the App Clip; repeat or comma-separate for more (required)",
       collectList,
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (experienceId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5636,7 +5636,7 @@ export function createProgram(
         {
           experienceId,
           invocationUrls: options.invocationUrl,
-          yes: options.yes,
+          dryRun: options.dryRun,
         },
         setReviewDetail,
       );
@@ -5649,7 +5649,7 @@ export function createProgram(
   advanced
     .command("create")
     .description(
-      "Create an advanced experience for a URL, with its card's title and subtitle in the default language and its header image, which is uploaded first. Without --yes, prints the experience and the image.",
+      "Create an advanced experience for a URL, with its card's title and subtitle in the default language and its header image, which is uploaded first. With --dry-run, prints the experience and the image.",
     )
     .argument("<app-clip-id>", "App Clip id from the app-clips command")
     .option("--link <url>", "the URL that invokes the App Clip (required)")
@@ -5666,7 +5666,7 @@ export function createProgram(
     .addOption(action())
     .addOption(category())
     .addOption(poweredBy())
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appClipId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5679,7 +5679,7 @@ export function createProgram(
   advanced
     .command("set")
     .description(
-      "Change an advanced experience's action, business category, default language or powered-by flag; its URL cannot change. Without --yes, prints the experience and the new values.",
+      "Change an advanced experience's action, business category, default language or powered-by flag; its URL cannot change. With --dry-run, prints the experience and the new values.",
     )
     .argument(
       "<experience-id>",
@@ -5689,7 +5689,7 @@ export function createProgram(
     .addOption(category())
     .addOption(language("the card's language"))
     .addOption(poweredBy())
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (experienceId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5702,18 +5702,18 @@ export function createProgram(
   advanced
     .command("remove")
     .description(
-      "Remove an advanced experience (Apple marks it removed). Without --yes, prints the experience.",
+      "Remove an advanced experience (Apple marks it removed). With --dry-run, prints the experience.",
     )
     .argument(
       "<experience-id>",
       "advanced experience id from the app-clips command",
     )
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (experienceId: string, options, command: Command) => {
       await runWrite(
         command,
         removeAdvancedInput,
-        { experienceId, yes: options.yes },
+        { experienceId, dryRun: options.dryRun },
         removeAdvancedExperience,
       );
     });
@@ -5761,14 +5761,14 @@ export function createProgram(
   altKeys
     .command("create")
     .description(
-      "Add an alternative distribution key from a public key file, for the account or, with --app, for one app. Without --yes, prints the key's fingerprint and the existing keys.",
+      "Add an alternative distribution key from a public key file, for the account or, with --app, for one app. With --dry-run, prints the key's fingerprint and the existing keys.",
     )
     .option(
       "--public-key-file <path>",
       "file holding the public key (required)",
     )
     .option("--app <app-id>", "add the key to this app")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (_options, command: Command) => {
       // `keys` also has --app, so Commander gives it the value.
       const options = command.optsWithGlobals();
@@ -5783,15 +5783,15 @@ export function createProgram(
   altKeys
     .command("delete")
     .description(
-      "Delete an alternative distribution key. Without --yes, prints the key's id and fingerprint.",
+      "Delete an alternative distribution key. With --dry-run, prints the key's id and fingerprint.",
     )
     .argument("<key-id>", "key id from alt-distribution keys")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (keyId: string, options, command: Command) => {
       await runWrite(
         command,
         deleteKeyInput,
-        { keyId, yes: options.yes },
+        { keyId, dryRun: options.dryRun },
         deleteKey,
       );
     });
@@ -5809,15 +5809,15 @@ export function createProgram(
   altPackage
     .command("request")
     .description(
-      "Ask Apple to build the alternative distribution package for an App Store version. Without --yes, checks the version has none yet.",
+      "Ask Apple to build the alternative distribution package for an App Store version. With --dry-run, checks the version has none yet.",
     )
     .argument("<version-id>", "version id from the versions command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (versionId: string, options, command: Command) => {
       await runWrite(
         command,
         requestPackageInput,
-        { versionId, yes: options.yes },
+        { versionId, dryRun: options.dryRun },
         requestPackage,
       );
     });
@@ -5883,11 +5883,11 @@ export function createProgram(
   marketplace
     .command("set")
     .description(
-      "Set an app's marketplace catalog URL, creating its search details if there are none. Without --yes, prints the change.",
+      "Set an app's marketplace catalog URL, creating its search details if there are none. With --dry-run, prints the change.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option("--catalog-url <url>", "the catalog's https:// URL (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5900,15 +5900,15 @@ export function createProgram(
   marketplace
     .command("delete")
     .description(
-      "Remove an app's marketplace search details. Without --yes, prints them.",
+      "Remove an app's marketplace search details. With --dry-run, prints them.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (appId: string, options, command: Command) => {
       await runWrite(
         command,
         deleteMarketplaceInput,
-        { appId, yes: options.yes },
+        { appId, dryRun: options.dryRun },
         deleteMarketplace,
       );
     });
@@ -5929,11 +5929,11 @@ export function createProgram(
   marketplaceWebhooks
     .command("create")
     .description(
-      "Add a marketplace webhook. The secret is read from --secret-file and never printed. Without --yes, prints the endpoint.",
+      "Add a marketplace webhook. The secret is read from --secret-file and never printed. With --dry-run, prints the endpoint.",
     )
     .option("--endpoint-url <url>", "the webhook's https:// URL (required)")
     .option("--secret-file <path>", "file holding the secret (required)")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runWrite(
         command,
@@ -5946,12 +5946,12 @@ export function createProgram(
   marketplaceWebhooks
     .command("set")
     .description(
-      "Change a marketplace webhook's endpoint URL or secret. Without --yes, prints the change.",
+      "Change a marketplace webhook's endpoint URL or secret. With --dry-run, prints the change.",
     )
     .argument("<webhook-id>", "webhook id from alt-distribution webhooks")
     .option("--endpoint-url <url>", "the new https:// URL")
     .option("--secret-file <path>", "file holding the new secret")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (webhookId: string, options, command: Command) => {
       await runWrite(
         command,
@@ -5963,14 +5963,14 @@ export function createProgram(
 
   marketplaceWebhooks
     .command("delete")
-    .description("Delete a marketplace webhook. Without --yes, prints it.")
+    .description("Delete a marketplace webhook. With --dry-run, prints it.")
     .argument("<webhook-id>", "webhook id from alt-distribution webhooks")
-    .option(...YES)
+    .option(...DRY_RUN)
     .action(async (webhookId: string, options, command: Command) => {
       await runWrite(
         command,
         deleteMarketplaceWebhookInput,
-        { webhookId, yes: options.yes },
+        { webhookId, dryRun: options.dryRun },
         deleteMarketplaceWebhook,
       );
     });

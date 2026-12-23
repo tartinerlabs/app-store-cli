@@ -69,7 +69,7 @@ describe("sandbox testers", () => {
 });
 
 describe("sandbox testers set", () => {
-  it("should find the tester across pages and show the change without --yes", async () => {
+  it("should find the tester across pages and show the change with --dry-run", async () => {
     const asc = pagedClient();
     const result = await runCli(
       [
@@ -81,6 +81,7 @@ describe("sandbox testers set", () => {
         "gbr",
         "--renewal-rate",
         "MONTHLY_RENEWAL_EVERY_FIVE_MINUTES",
+        "--dry-run",
       ],
       asc,
     );
@@ -97,12 +98,12 @@ describe("sandbox testers set", () => {
     expect(asc.patch).not.toHaveBeenCalled();
   });
 
-  it("should patch the tester with --yes", async () => {
+  it("should patch the tester", async () => {
     const asc = pagedClient({
       patch: vi.fn(async () => ({ data: tester("T1") })) as AscClient["patch"],
     });
     const result = await runCli(
-      ["sandbox", "testers", "set", "T1", "--interrupt-purchases", "--yes"],
+      ["sandbox", "testers", "set", "T1", "--interrupt-purchases"],
       asc,
     );
     expect(result.exitCode).toBe(0);
@@ -117,14 +118,14 @@ describe("sandbox testers set", () => {
 
   it("should refuse an unknown tester and nothing to change", async () => {
     const unknown = await runCli(
-      ["sandbox", "testers", "set", "T9", "--territory", "USA"],
+      ["sandbox", "testers", "set", "T9", "--territory", "USA", "--dry-run"],
       pagedClient(),
     );
     expect(unknown.stderr).toContain(
       "[not_found] No sandbox tester with id T9",
     );
     const none = await runCli(
-      ["sandbox", "testers", "set", "T1"],
+      ["sandbox", "testers", "set", "T1", "--dry-run"],
       pagedClient(),
     );
     expect(none.stderr).toContain("Give what to change");
@@ -132,14 +133,14 @@ describe("sandbox testers set", () => {
 });
 
 describe("sandbox testers clear-history", () => {
-  it("should say it cannot be undone without --yes and clear with --yes", async () => {
+  it("should say it cannot be undone with --dry-run and clear without it", async () => {
     const asc = pagedClient({
       post: vi.fn(async () => ({
         data: { type: "sandboxTestersClearPurchaseHistoryRequest", id: "REQ1" },
       })) as AscClient["post"],
     });
     const dry = await runCli(
-      ["sandbox", "testers", "clear-history", "T1", "T2"],
+      ["sandbox", "testers", "clear-history", "T1", "T2", "--dry-run"],
       asc,
     );
     expect(JSON.parse(dry.stdout)).toMatchObject({
@@ -151,7 +152,7 @@ describe("sandbox testers clear-history", () => {
 
     vi.mocked(console.log).mockClear();
     const done = await runCli(
-      ["sandbox", "testers", "clear-history", "T1", "T2", "--yes"],
+      ["sandbox", "testers", "clear-history", "T1", "T2"],
       asc,
     );
     expect(asc.post).toHaveBeenCalledWith(
