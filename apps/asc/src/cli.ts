@@ -2791,6 +2791,16 @@ export function createProgram(
       "--build-number <number>",
       "the build number (CFBundleVersion) to wait for (required)",
     )
+    .option(
+      "--app-version <version>",
+      "only a build of this version, such as 2.5.0; needed when versions share build numbers",
+    )
+    .addOption(
+      new Option(
+        "--platform <platform>",
+        "only a build for this platform; needed when platforms share build numbers",
+      ).choices([...PLATFORMS]),
+    )
     .option("--timeout <minutes>", "give up after this long, 1 to 180", "30")
     .option(
       "--interval <seconds>",

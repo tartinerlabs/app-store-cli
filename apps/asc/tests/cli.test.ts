@@ -655,6 +655,31 @@ describe("builds wait", () => {
     expect(result.stderr).toContain("Build 42: PROCESSING");
   });
 
+  it("should wait for the version and platform given, not another build with the same number", async () => {
+    const { client, provider } = sequence(page());
+    let polls = 0;
+    vi.mocked(client.get).mockImplementation((async (
+      _path: string,
+      query: Record<string, unknown> = {},
+    ) => {
+      const wanted =
+        query["filter[preReleaseVersion.version]"] === "2.0" &&
+        query["filter[preReleaseVersion.platform]"] === "MAC_OS";
+      // Without both filters, Apple answers with the older build.
+      if (!wanted) return page("VALID");
+      polls += 1;
+      return polls === 1 ? page() : page("INVALID");
+    }) as AscClient["get"]);
+    const result = await run(
+      [...args, "--app-version", "2.0", "--platform", "MAC_OS"],
+      provider,
+      clock().options,
+    );
+    expect(polls).toBe(2);
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout).processingState).toBe("INVALID");
+  });
+
   it("should print the build and exit 1 when processing fails", async () => {
     const { provider } = sequence(page("INVALID"));
     const result = await run(args, provider, clock().options);
