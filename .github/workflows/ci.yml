@@ -11,6 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,6 +21,8 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+      # --frozen-lockfile does not notice app versions that are stale in bun.lock.
+      - run: bun install --lockfile-only && git diff --exit-code bun.lock
       - parallel:
           - run: bun fmt --check
           - run: bun lint
