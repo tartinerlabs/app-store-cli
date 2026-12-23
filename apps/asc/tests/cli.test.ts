@@ -7027,4 +7027,14 @@ describe("--dry-run", () => {
     expect(writes).toBeGreaterThan(100);
     expect(clashes).toEqual([]);
   });
+
+  it("should refuse the removed --yes before calling Apple", async () => {
+    const { client, provider } = respond(empty);
+    const result = await run(["builds", "expire", "B1", "--yes"], provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("unknown option '--yes'");
+    expect(provider).not.toHaveBeenCalled();
+    expect(client.patch).not.toHaveBeenCalled();
+  });
 });
