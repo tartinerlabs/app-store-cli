@@ -1072,6 +1072,7 @@ export function uploadImage(kind: GameCenterKind) {
       newVersion,
       imageId: reserved.data.id,
       replaced: replaced?.id ?? null,
+      replaces: replaced,
     };
   };
 }

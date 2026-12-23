@@ -1305,6 +1305,7 @@ describe("builds compliance", () => {
       dryRun: false,
       action: "compliance",
       buildId: "B1",
+      current: null,
       usesNonExemptEncryption: false,
       changed: true,
     });
@@ -1313,7 +1314,14 @@ describe("builds compliance", () => {
 
   it("should send true for --encryption", async () => {
     const { client, provider } = writable(false);
-    await run(["builds", "compliance", "B1", "--encryption"], provider);
+    const result = await run(
+      ["builds", "compliance", "B1", "--encryption"],
+      provider,
+    );
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      current: false,
+      usesNonExemptEncryption: true,
+    });
     expect(client.patch).toHaveBeenCalledWith("/v1/builds/B1", {
       data: {
         type: "builds",
@@ -5810,11 +5818,13 @@ describe("availability set", () => {
         expect.objectContaining({ territory: "USA", changes: {} }),
         {
           territory: "GBR",
-          available: false,
-          preOrderEnabled: false,
-          releaseDate: null,
-          preOrderPublishDate: null,
-          contentStatuses: ["CANNOT_SELL"],
+          current: {
+            available: false,
+            preOrderEnabled: false,
+            releaseDate: null,
+            preOrderPublishDate: null,
+            contentStatuses: ["CANNOT_SELL"],
+          },
           changes: { available: true },
         },
         expect.objectContaining({

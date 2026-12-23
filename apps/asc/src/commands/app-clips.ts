@@ -826,5 +826,6 @@ export async function removeAdvancedExperience(
     action: "remove",
     experienceId: input.experienceId,
     link: experience.link,
+    experience,
   };
 }

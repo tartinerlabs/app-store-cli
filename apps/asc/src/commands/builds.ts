@@ -277,6 +277,7 @@ export async function setBuildCompliance(
     dryRun: false,
     action: "compliance",
     buildId: input.buildId,
+    current: build.usesNonExemptEncryption ?? null,
     usesNonExemptEncryption: input.usesNonExemptEncryption,
     changed: changes,
   };

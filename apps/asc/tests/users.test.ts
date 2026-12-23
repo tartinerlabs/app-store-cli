@@ -186,9 +186,16 @@ describe("users invite", () => {
 
 describe("users set", () => {
   it("should show the change with --dry-run and patch roles and apps without it", async () => {
+    let stored = user;
     const asc = mockClient({
-      get: vi.fn(async () => ({ data: user, included })) as AscClient["get"],
-      patch: vi.fn(async () => ({ data: user })) as AscClient["patch"],
+      get: vi.fn(async () => ({ data: stored, included })) as AscClient["get"],
+      patch: vi.fn(async () => {
+        stored = {
+          ...user,
+          attributes: { ...user.attributes, roles: ["APP_MANAGER"] },
+        };
+        return { data: stored };
+      }) as AscClient["patch"],
     });
     const dry = await runCli(
       [
@@ -227,7 +234,7 @@ describe("users set", () => {
         allAppsVisible: false,
         visibleApps: ["222"],
       },
-      user: { id: "U1" },
+      user: { id: "U1", roles: ["APP_MANAGER"] },
     });
     expect(done.stdout).not.toContain("pat@example.com");
     expect(asc.patch).toHaveBeenCalledWith("/v1/users/U1", {

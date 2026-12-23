@@ -645,7 +645,16 @@ describe("app-clips", () => {
     );
     expect(dry.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
-    await run(["app-clips", "advanced", "remove", "A1"], provider);
+    vi.mocked(console.log).mockClear();
+    const { stdout } = await run(
+      ["app-clips", "advanced", "remove", "A1"],
+      provider,
+    );
+    expect(JSON.parse(stdout)).toMatchObject({
+      dryRun: false,
+      experienceId: "A1",
+      experience: JSON.parse(dry.stdout).experience,
+    });
     expect(client.patch).toHaveBeenCalledWith(
       "/v1/appClipAdvancedExperiences/A1",
       {

@@ -219,7 +219,12 @@ describe("webhooks set", () => {
       get: vi.fn(
         appleIncludes(async () => ({ data: webhook })),
       ) as AscClient["get"],
-      patch: vi.fn(async () => ({ data: webhook })) as AscClient["patch"],
+      patch: vi.fn(async () => ({
+        data: {
+          ...webhook,
+          attributes: { ...webhook.attributes, enabled: false },
+        },
+      })) as AscClient["patch"],
     });
     const dry = await runCli(
       [
@@ -272,7 +277,7 @@ describe("webhooks set", () => {
       dryRun: false,
       current: { id: "WH1", enabled: true },
       change: { enabled: false, secret: "environment variable NEW_SECRET" },
-      webhook: { id: "WH1" },
+      webhook: { id: "WH1", enabled: false },
     });
     expect(`${dry.stdout}${done.stdout}`).not.toContain(SECRET);
   });

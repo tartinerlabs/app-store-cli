@@ -712,6 +712,7 @@ describe("game-center", () => {
       expect(JSON.parse(result.stdout)).toMatchObject({
         imageId: "NEW",
         replaced: "OLD",
+        replaces: { id: "OLD", fileName: "old.png" },
       });
     });
 

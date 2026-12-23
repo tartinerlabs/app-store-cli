@@ -99,8 +99,14 @@ describe("sandbox testers set", () => {
   });
 
   it("should patch the tester", async () => {
+    const before = tester("T1");
     const asc = pagedClient({
-      patch: vi.fn(async () => ({ data: tester("T1") })) as AscClient["patch"],
+      patch: vi.fn(async () => ({
+        data: {
+          ...before,
+          attributes: { ...before.attributes, interruptPurchases: true },
+        },
+      })) as AscClient["patch"],
     });
     const result = await runCli(
       ["sandbox", "testers", "set", "T1", "--interrupt-purchases"],
@@ -118,7 +124,7 @@ describe("sandbox testers set", () => {
       dryRun: false,
       current: { id: "T1", interruptPurchases: false },
       change: { interruptPurchases: true },
-      tester: { id: "T1" },
+      tester: { id: "T1", interruptPurchases: true },
     });
     expect(result.stdout).not.toContain("@example.com");
   });
