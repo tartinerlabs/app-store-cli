@@ -1187,6 +1187,11 @@ export async function submitIap(
       `/v1/apps/${input.app}/inAppPurchasesV2`,
       { "fields[inAppPurchases]": "state" },
     );
+    if (!purchases.data.some((item) => item.id === input.iapId)) {
+      throw new InvalidInputError(
+        `In-app purchase ${input.iapId} does not belong to app ${input.app}; give its own app with --app.`,
+      );
+    }
     const approved = (items: AscResource<Attributes>[]) =>
       items.some((item) => APPROVED_BEFORE.has(String(item.attributes?.state)));
     firstInAppPurchase = !approved(purchases.data);

@@ -680,6 +680,35 @@ describe("iap writes", () => {
       expect.anything(),
     );
   });
+  it("should refuse an --app the purchase does not belong to", async () => {
+    const { client, provider } = mock({
+      "/v2/inAppPurchases/IAP1": {
+        data: {
+          type: "inAppPurchases",
+          id: "IAP1",
+          attributes: { state: "READY_TO_SUBMIT" },
+        },
+      },
+      "/v1/apps/999/inAppPurchasesV2": list([
+        {
+          type: "inAppPurchases",
+          id: "OTHER",
+          attributes: { state: "APPROVED" },
+        },
+      ]),
+    });
+    for (const flags of [[], ["--yes"]]) {
+      const result = await run(
+        ["iap", "submit", "IAP1", "--app", "999", ...flags],
+        provider,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("[invalid_input]");
+      expect(result.stderr).toContain("IAP1 does not belong to app 999");
+    }
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
   it("should submit when one of the app's subscriptions was approved", async () => {
     const { client, provider } = mock({
       "/v2/inAppPurchases/IAP1": {
@@ -1722,6 +1751,73 @@ describe("promoted-purchases", () => {
     ],
   );
 
+  /** The app's in-app purchases and, in two groups, its subscriptions. */
+  const products = {
+    "/v1/apps/123/inAppPurchasesV2": list([
+      { type: "inAppPurchases", id: "IAP1" },
+      { type: "inAppPurchases", id: "IAP2" },
+    ]),
+    "/v1/apps/123/subscriptionGroups": list([
+      { type: "subscriptionGroups", id: "G1" },
+      { type: "subscriptionGroups", id: "G2" },
+    ]),
+    "/v1/subscriptionGroups/G1/subscriptions": list([
+      { type: "subscriptions", id: "SUB1" },
+    ]),
+    "/v1/subscriptionGroups/G2/subscriptions": list([
+      { type: "subscriptions", id: "SUB2" },
+    ]),
+  };
+
+  it("should refuse another app's product before promoting any", async () => {
+    const { client, provider } = mock({
+      "/v1/apps/123/promotedPurchases": promoted,
+      ...products,
+      // Both exist, on another app.
+      "/v2/inAppPurchases/IAP9": {
+        data: { type: "inAppPurchases", id: "IAP9" },
+      },
+      "/v1/subscriptions/SUB9": { data: { type: "subscriptions", id: "SUB9" } },
+    });
+    for (const id of ["IAP9", "SUB9"]) {
+      for (const flags of [[], ["--yes"]]) {
+        const result = await run(
+          [
+            "promoted-purchases",
+            "set",
+            "123",
+            "--product",
+            `IAP2,${id}`,
+            ...flags,
+          ],
+          provider,
+        );
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("[not_found]");
+        expect(result.stderr).toContain(`${id} is not`);
+        expect(result.stderr).toContain("app 123");
+      }
+    }
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.patch).not.toHaveBeenCalled();
+  });
+
+  it("should tell a new in-app purchase from a new subscription", async () => {
+    const { provider } = mock({
+      "/v1/apps/123/promotedPurchases": promoted,
+      ...products,
+    });
+    const result = await run(
+      ["promoted-purchases", "set", "123", "--product", "SUB2,IAP1,IAP2"],
+      provider,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.json().adding).toEqual([
+      { id: "SUB2", kind: "subscription" },
+      { id: "IAP2", kind: "inAppPurchase" },
+    ]);
+  });
+
   it("should list promoted purchases in order with their products", async () => {
     const { provider } = mock({ "/v1/apps/123/promotedPurchases": promoted });
     const result = await run(["promoted-purchases", "123"], provider);
@@ -1744,9 +1840,7 @@ describe("promoted-purchases", () => {
     const { client, provider } = mock(
       {
         "/v1/apps/123/promotedPurchases": promoted,
-        "/v1/subscriptions/SUB2": {
-          data: { type: "subscriptions", id: "SUB2" },
-        },
+        ...products,
       },
       {
         "POST /v1/promotedPurchases": {

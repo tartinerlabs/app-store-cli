@@ -254,11 +254,17 @@ interface BuildDocument {
   data: AscResource<{ version?: string }>;
 }
 
+/** The build a write changes, as the dry run shows it, and the app it belongs to. */
 async function readBuild(client: AscClient, buildId: string) {
   const { data } = await client.get<BuildDocument>(`/v1/builds/${buildId}`, {
-    "fields[builds]": ["version"],
+    "fields[builds]": ["version", "app"],
+    include: "app",
+    "fields[apps]": ["bundleId"],
   });
-  return { id: data.id, version: data.attributes?.version };
+  return {
+    build: { id: data.id, version: data.attributes?.version },
+    appId: data.relationships?.app?.data?.id,
+  };
 }
 
 /** The first tester matching the filters, if any. */
@@ -421,8 +427,13 @@ export async function addBuildToGroup(
   client: AscClient,
   input: z.output<typeof addBuildInput>,
 ) {
-  const { group } = await readGroup(client, input.group);
-  const build = await readBuild(client, input.buildId);
+  const { group, appId } = await readGroup(client, input.group);
+  const { build, appId: buildApp } = await readBuild(client, input.buildId);
+  if (!appId || buildApp !== appId) {
+    throw new InvalidInputError(
+      `Build ${input.buildId} belongs to app ${buildApp ?? "unknown"}, not app ${appId ?? "unknown"} of group ${group.name}.`,
+    );
+  }
   const inGroup = await client.get<AscDocument<unknown>>("/v1/builds", {
     "filter[betaGroups]": input.group,
     "filter[id]": input.buildId,
@@ -473,7 +484,7 @@ export async function setBuildNotes(
   client: AscClient,
   input: z.output<typeof notesInput>,
 ) {
-  const build = await readBuild(client, input.buildId);
+  const { build } = await readBuild(client, input.buildId);
   const existing = (
     await client.get<AscDocument<{ whatsNew?: string | null }>>(
       "/v1/betaBuildLocalizations",
