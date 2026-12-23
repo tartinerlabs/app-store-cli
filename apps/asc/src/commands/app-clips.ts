@@ -374,7 +374,7 @@ export const setDefaultInput = z
     locale: localeSchema.optional(),
     subtitle: z.string().trim().min(1).max(56).optional(),
     action: z.enum(ACTIONS).optional(),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => input.subtitle === undefined || input.locale, {
     message: "Give the locale of the subtitle with --locale.",
@@ -396,7 +396,7 @@ export async function setDefaultExperience(
     input.action !== undefined && input.action !== experience.action;
   const subtitleChanges =
     input.subtitle !== undefined && localization?.subtitle !== input.subtitle;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -529,7 +529,7 @@ export const headerImageInput = z.object({
     .string({ error: "Give the image with --file." })
     .trim()
     .min(1, "Give the image with --file."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Uploads one locale's App Clip card header image, replacing the one it has. */
@@ -553,7 +553,7 @@ export async function uploadHeaderImage(
     file: { fileName: image.fileName, fileSize: image.fileSize },
     replaces: localization.headerImage,
   };
-  if (!input.yes) return { dryRun: true, action: "upload", ...planned };
+  if (input.dryRun) return { dryRun: true, action: "upload", ...planned };
   // Apple keeps one header image per localization, so the old one goes first.
   if (localization.headerImage) {
     await client.delete(
@@ -576,7 +576,7 @@ export const reviewDetailInput = z.object({
   invocationUrls: z
     .array(z.url({ error: "Each --invocation-url must be a full URL." }))
     .min(1, "Give at least one --invocation-url."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Sets the invocation URLs App Review uses to open a default experience. */
@@ -586,7 +586,7 @@ export async function setReviewDetail(
 ) {
   const experience = await readDefaultExperience(client, input.experienceId);
   const current = experience.reviewDetail;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -651,7 +651,7 @@ export const createAdvancedInput = z.object({
   action: z.enum(ACTIONS).optional(),
   businessCategory: z.enum(BUSINESS_CATEGORIES).optional(),
   poweredBy: flag.default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates an advanced experience for a URL, with its header image and one localization in its default language. */
@@ -683,7 +683,7 @@ export async function createAdvancedExperience(
     localization,
     image: { fileName: image.fileName, fileSize: image.fileSize },
   };
-  if (!input.yes) return { dryRun: true, action: "create", ...planned };
+  if (input.dryRun) return { dryRun: true, action: "create", ...planned };
 
   // Apple's advanced experience images have no parent; the experience points at one.
   const imageId = await uploadImage(
@@ -749,7 +749,7 @@ export const setAdvancedInput = z.object({
   businessCategory: z.enum(BUSINESS_CATEGORIES).optional(),
   defaultLanguage: z.enum(LANGUAGES).optional(),
   poweredBy: flag.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Changes an advanced experience's action, business category, default language or "powered by" flag. */
@@ -775,7 +775,7 @@ export async function setAdvancedExperience(
   const changed = Object.keys(update).filter(
     (field) => experience[field as keyof typeof experience] !== update[field],
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -805,7 +805,7 @@ export async function setAdvancedExperience(
 
 export const removeAdvancedInput = z.object({
   experienceId: experienceIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Removes an advanced experience; Apple has no DELETE for them, so it is marked removed. */
@@ -814,7 +814,7 @@ export async function removeAdvancedExperience(
   input: z.output<typeof removeAdvancedInput>,
 ) {
   const experience = await readAdvancedExperience(client, input.experienceId);
-  if (!input.yes) return { dryRun: true, action: "remove", experience };
+  if (input.dryRun) return { dryRun: true, action: "remove", experience };
   await client.patch(`/v1/appClipAdvancedExperiences/${input.experienceId}`, {
     data: {
       type: "appClipAdvancedExperiences",

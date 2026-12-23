@@ -260,7 +260,7 @@ describe("app-clips", () => {
     ]);
   });
 
-  it("should print the change to a default experience without --yes", async () => {
+  it("should print the change to a default experience with --dry-run", async () => {
     const { client, provider } = routed(defaultRoutes());
     const { exitCode, stdout, stderr } = await run(
       [
@@ -272,6 +272,7 @@ describe("app-clips", () => {
         "fr-FR",
         "--subtitle",
         "Commander",
+        "--dry-run",
       ],
       provider,
     );
@@ -299,7 +300,6 @@ describe("app-clips", () => {
         "fr-FR",
         "--subtitle",
         "Commander",
-        "--yes",
       ],
       provider,
     );
@@ -345,7 +345,6 @@ describe("app-clips", () => {
         "en-US",
         "--subtitle",
         "Order tea",
-        "--yes",
       ],
       provider,
     );
@@ -375,7 +374,6 @@ describe("app-clips", () => {
         "en-US",
         "--file",
         file,
-        "--yes",
       ],
       provider,
     );
@@ -421,7 +419,6 @@ describe("app-clips", () => {
         "de-DE",
         "--file",
         file,
-        "--yes",
       ],
       provider,
     );
@@ -444,6 +441,7 @@ describe("app-clips", () => {
         "en-US",
         "--file",
         file,
+        "--dry-run",
       ],
       provider,
     );
@@ -462,7 +460,6 @@ describe("app-clips", () => {
         "D1",
         "--invocation-url",
         "https://example.com/a,https://example.com/b",
-        "--yes",
       ],
       existing.provider,
     );
@@ -488,7 +485,6 @@ describe("app-clips", () => {
         "D1",
         "--invocation-url",
         "https://example.com/a",
-        "--yes",
       ],
       missing.provider,
     );
@@ -533,7 +529,6 @@ describe("app-clips", () => {
         file,
         "--business-category",
         "FOOD_AND_DRINK",
-        "--yes",
       ],
       provider,
     );
@@ -597,7 +592,6 @@ describe("app-clips", () => {
         "VIEW",
         "--powered-by",
         "true",
-        "--yes",
       ],
       provider,
     );
@@ -622,10 +616,13 @@ describe("app-clips", () => {
         included: advancedIncluded,
       },
     });
-    const dry = await run(["app-clips", "advanced", "remove", "A1"], provider);
+    const dry = await run(
+      ["app-clips", "advanced", "remove", "A1", "--dry-run"],
+      provider,
+    );
     expect(dry.exitCode).toBe(0);
     expect(client.patch).not.toHaveBeenCalled();
-    await run(["app-clips", "advanced", "remove", "A1", "--yes"], provider);
+    await run(["app-clips", "advanced", "remove", "A1"], provider);
     expect(client.patch).toHaveBeenCalledWith(
       "/v1/appClipAdvancedExperiences/A1",
       {

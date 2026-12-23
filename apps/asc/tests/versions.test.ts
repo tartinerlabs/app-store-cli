@@ -189,6 +189,7 @@ describe("versions create", () => {
         "V1",
         "--copyright",
         "2026 Example",
+        "--dry-run",
       ],
       client,
     );
@@ -238,7 +239,6 @@ describe("versions create", () => {
         "IOS",
         "--copy-from",
         "V1",
-        "--yes",
       ],
       client,
     );
@@ -293,7 +293,7 @@ describe("versions create", () => {
   it("refuses a version string the app already has", async () => {
     const client = versionsClient({ existing: true });
     const result = await run(
-      ["versions", "create", "123", "--app-version", "2.5.0", "--yes"],
+      ["versions", "create", "123", "--app-version", "2.5.0"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -313,6 +313,7 @@ describe("versions create", () => {
         "2.5.0",
         "--copy-from",
         "V1",
+        "--dry-run",
       ],
       client,
     );
@@ -331,6 +332,7 @@ describe("versions create", () => {
         "2.5.0",
         "--release-type",
         "SCHEDULED",
+        "--dry-run",
       ],
       client,
     );
@@ -347,6 +349,7 @@ describe("versions create", () => {
         "SCHEDULED",
         "--release-date",
         "2020-01-01T00:00:00Z",
+        "--dry-run",
       ],
       client,
     );
@@ -371,7 +374,6 @@ describe("versions create", () => {
         "2.5.0",
         "--copy-from",
         "V1",
-        "--yes",
       ],
       client,
     );
@@ -395,6 +397,7 @@ describe("versions set", () => {
         "2099-01-01T09:00:00+08:00",
         "--copyright",
         "2025 Example",
+        "--dry-run",
       ],
       client,
     );
@@ -415,7 +418,7 @@ describe("versions set", () => {
   it("patches only what changed", async () => {
     const client = versionsClient();
     const result = await run(
-      ["versions", "set", "V1", "--release-type", "AFTER_APPROVAL", "--yes"],
+      ["versions", "set", "V1", "--release-type", "AFTER_APPROVAL"],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -435,7 +438,14 @@ describe("versions set", () => {
   it("refuses a release date unless the release is scheduled", async () => {
     const client = versionsClient();
     const result = await run(
-      ["versions", "set", "V1", "--release-date", "2099-01-01T00:00:00Z"],
+      [
+        "versions",
+        "set",
+        "V1",
+        "--release-date",
+        "2099-01-01T00:00:00Z",
+        "--dry-run",
+      ],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -453,7 +463,6 @@ describe("versions set", () => {
         "SCHEDULED",
         "--release-date",
         "2099-01-01T00:00:00Z",
-        "--yes",
       ],
       client,
     );

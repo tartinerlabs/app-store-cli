@@ -266,7 +266,7 @@ describe("signing sync", () => {
   it("should plan without creating or storing anything", async () => {
     const remote = await bareRepository();
     const client = mockClient({ get: appleWith() });
-    const result = await run(syncArgs(remote), client);
+    const result = await run(syncArgs(remote, "--dry-run"), client);
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       dryRun: true,
@@ -294,10 +294,7 @@ describe("signing sync", () => {
         get: appleWith(),
         post: post as unknown as AscClient["post"],
       });
-      const created = await run(
-        syncArgs(remote, "--out-dir", out, "--yes"),
-        client,
-      );
+      const created = await run(syncArgs(remote, "--out-dir", out), client);
       expect(created.stderr).toBe("");
       expect(created.exitCode).toBe(0);
       const output = JSON.parse(created.stdout);
@@ -333,6 +330,17 @@ describe("signing sync", () => {
       });
       expect(ciClient.post).not.toHaveBeenCalled();
       expect(await readFile(join(ciOut, "CERT1.key"), "utf8")).toBe(key);
+
+      // A dry run writes no files, read only or not.
+      const dryOut = await mkdtemp(join(tmpdir(), "asc-dry-"));
+      vi.mocked(console.log).mockClear();
+      const dry = await run(
+        syncArgs(remote, "--out-dir", dryOut, "--readonly", "--dry-run"),
+        ciClient,
+      );
+      expect(JSON.parse(dry.stdout)).toMatchObject({ dryRun: true });
+      expect(await readdir(dryOut)).toEqual([]);
+
       expect(
         await readFile(
           join(ciOut, "com.example.app.IOS_APP_STORE.mobileprovision"),
@@ -385,7 +393,7 @@ describe("signing nuke", () => {
       ),
     );
     await run(
-      syncArgs(remote, "--yes"),
+      syncArgs(remote),
       mockClient({
         get: appleWith(),
         post: post as unknown as AscClient["post"],
@@ -413,7 +421,7 @@ describe("signing nuke", () => {
       "--profile-type",
       "IOS_APP_STORE",
     ];
-    const dry = await run(args, client);
+    const dry = await run([...args, "--dry-run"], client);
     expect(dry.exitCode).toBe(0);
     expect(JSON.parse(dry.stdout)).toMatchObject({
       dryRun: true,
@@ -423,7 +431,7 @@ describe("signing nuke", () => {
     expect(JSON.parse(dry.stdout).warning).toContain("cannot be undone");
     expect(del).not.toHaveBeenCalled();
 
-    const done = await run([...args, "--yes"], client);
+    const done = await run(args, client);
     expect(done.exitCode).toBe(0);
     expect(del).toHaveBeenCalledWith("/v1/profiles/PROF1");
     expect(del).toHaveBeenCalledWith("/v1/certificates/CERT1");

@@ -20,12 +20,12 @@ const reviewIdSchema = z
 export const replyInput = z.object({
   reviewId: reviewIdSchema,
   body: z.string().trim().min(1, "The reply is empty."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export const deleteReplyInput = z.object({
   reviewId: reviewIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 interface ReviewDocument {
@@ -51,7 +51,7 @@ async function readReview(client: AscClient, reviewId: string) {
 
 /**
  * Posts a public reply to a review, replacing the existing one if there is
- * one. Without `yes`, only shows what would be posted.
+ * one. With `dryRun`, only shows what would be posted.
  */
 export async function replyToReview(
   client: AscClient,
@@ -59,7 +59,7 @@ export async function replyToReview(
 ) {
   const { review, responseId } = await readReview(client, input.reviewId);
   const replaces = responseId !== undefined;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "reply",
@@ -94,7 +94,7 @@ export async function replyToReview(
   };
 }
 
-/** Deletes the developer response to a review. Without `yes`, only shows what would be deleted. */
+/** Deletes the developer response to a review. With `dryRun`, only shows what would be deleted. */
 export async function deleteReviewReply(
   client: AscClient,
   input: z.output<typeof deleteReplyInput>,
@@ -105,7 +105,7 @@ export async function deleteReviewReply(
       `Review ${input.reviewId} has no developer response to delete.`,
     );
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "delete-reply", review };
   }
   await client.delete(`/v1/customerReviewResponses/${responseId}`);

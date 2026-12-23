@@ -124,7 +124,7 @@ export const setAppInfoInput = z
     privacyPolicyUrl: url,
     privacyChoicesUrl: url,
     privacyPolicyText: text,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => FIELDS.some((field) => input[field] !== undefined), {
     message: "Give at least one field to change, such as --name or --subtitle.",
@@ -132,7 +132,7 @@ export const setAppInfoInput = z
 
 /**
  * Updates one locale of an app info. Only an app info being prepared, or
- * rejected, accepts changes. Without `yes`, shows the current and new values.
+ * rejected, accepts changes. With `dryRun`, shows the current and new values.
  */
 export async function setAppInfo(
   client: AscClient,
@@ -167,7 +167,7 @@ export async function setAppInfo(
     update[field] = input[field];
   }
   const changed = given.filter((field) => current[field] !== update[field]);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "app-info",
@@ -218,7 +218,7 @@ export const categoriesInput = z
     secondaryCategory: categoryIdSchema,
     secondarySubcategoryOne: categoryIdSchema,
     secondarySubcategoryTwo: categoryIdSchema,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => CATEGORIES.some((name) => input[name] !== undefined), {
     message: "Give at least one category to change, such as --primary GAMES.",
@@ -251,7 +251,7 @@ async function readCategories(client: AscClient) {
 
 /**
  * Sets an app info's primary and secondary categories and subcategories.
- * Only an app info being prepared or rejected accepts changes. Without `yes`,
+ * Only an app info being prepared or rejected accepts changes. With `dryRun`,
  * shows the current and new categories.
  */
 export async function setCategories(
@@ -314,7 +314,7 @@ export async function setCategories(
     throw new InvalidInputError("An app needs a primary category.");
   }
   const changed = CATEGORIES.filter((name) => current[name] !== next[name]);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "categories",

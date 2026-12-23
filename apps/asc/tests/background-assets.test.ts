@@ -191,14 +191,14 @@ describe("background-assets", () => {
     ]);
   });
 
-  it("should print the planned upload without --yes", async () => {
+  it("should print the planned upload with --dry-run", async () => {
     const archive = await file("levels.aar");
     const { client, provider } = routed({
       "/v1/backgroundAssets/P1": pack(),
       "/v1/backgroundAssets/P1/versions": versions,
     });
     const { exitCode, stdout, stderr } = await run(
-      ["background-assets", "upload", "P1", "--file", archive],
+      ["background-assets", "upload", "P1", "--file", archive, "--dry-run"],
       provider,
     );
     expect(exitCode).toBe(0);
@@ -229,7 +229,6 @@ describe("background-assets", () => {
         archive,
         "--manifest",
         manifest,
-        "--yes",
       ],
       provider,
     );
@@ -306,7 +305,7 @@ describe("background-assets", () => {
       new AscApiError(500, { errors: [] }),
     );
     const { exitCode, stderr } = await run(
-      ["background-assets", "upload", "P1", "--file", archive, "--yes"],
+      ["background-assets", "upload", "P1", "--file", archive],
       provider,
     );
     expect(exitCode).toBe(1);
@@ -320,7 +319,7 @@ describe("background-assets", () => {
       "/v1/backgroundAssets/P1": pack(true),
     });
     const { exitCode, stderr } = await run(
-      ["background-assets", "upload", "P1", "--file", archive, "--yes"],
+      ["background-assets", "upload", "P1", "--file", archive],
       provider,
     );
     expect(exitCode).toBe(1);

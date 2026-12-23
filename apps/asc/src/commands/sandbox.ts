@@ -136,7 +136,7 @@ export const setSandboxTesterInput = z
       .optional(),
     renewalRate: z.enum(RENEWAL_RATES).optional(),
     interruptPurchases: z.boolean().optional(),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -151,7 +151,7 @@ export const setSandboxTesterInput = z
 
 /**
  * Changes a sandbox tester's storefront, subscription renewal rate or
- * interrupted purchases. Without `yes`, only shows the tester and the change.
+ * interrupted purchases. With `dryRun`, only shows the tester and the change.
  */
 export async function setSandboxTester(
   client: AscClient,
@@ -168,7 +168,7 @@ export async function setSandboxTester(
         ? { interruptPurchases: input.interruptPurchases }
         : {}),
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "set",
@@ -187,13 +187,13 @@ export async function setSandboxTester(
 
 export const clearHistoryInput = z.object({
   testerIds: z.array(testerIdSchema).min(1).max(100),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Clears the purchase history of sandbox testers, so they can buy
  * non-consumables and introductory offers again. This cannot be undone.
- * Without `yes`, only shows the testers.
+ * With `dryRun`, only shows the testers.
  */
 export async function clearSandboxHistory(
   client: AscClient,
@@ -202,7 +202,7 @@ export async function clearSandboxHistory(
   return withRoleHint(async () => {
     const ids = [...new Set(input.testerIds)];
     const testers = await findTesters(client, ids);
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "clear-history",

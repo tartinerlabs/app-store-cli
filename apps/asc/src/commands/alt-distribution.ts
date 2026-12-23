@@ -32,7 +32,7 @@ const versionIdSchema = idSchema("versions");
 const packageIdSchema = idSchema("alt-distribution package");
 const packageVersionIdSchema = idSchema("alt-distribution package-versions");
 const webhookIdSchema = idSchema("alt-distribution webhooks");
-const yesSchema = z.boolean().default(false);
+const dryRunSchema = z.boolean().default(false);
 
 /** A file to create; an existing file is never overwritten. */
 const outputPath = (option: string) =>
@@ -486,7 +486,7 @@ export async function listMarketplaceWebhooks(
 export const createKeyInput = z.object({
   publicKeyFile: inputPath("--public-key-file"),
   appId: appIdSchema.optional(),
-  yes: yesSchema,
+  dryRun: dryRunSchema,
 });
 
 /** Adds an alternative distribution key from a public key file, for the account or for one app. */
@@ -506,7 +506,7 @@ export async function createKey(
       `App ${input.appId} already has alternative distribution key ${existing.key.id}; delete it with alt-distribution keys delete first.`,
     );
   }
-  if (!input.yes) return { dryRun: true, create: plan };
+  if (input.dryRun) return { dryRun: true, create: plan };
   const response = await entitled(() =>
     client.post<{ data: AscResource<KeyAttributes> }>(
       "/v1/alternativeDistributionKeys",
@@ -531,7 +531,10 @@ export async function createKey(
   };
 }
 
-export const deleteKeyInput = z.object({ keyId: keyIdSchema, yes: yesSchema });
+export const deleteKeyInput = z.object({
+  keyId: keyIdSchema,
+  dryRun: dryRunSchema,
+});
 
 /** Deletes an alternative distribution key. */
 export async function deleteKey(
@@ -545,7 +548,7 @@ export async function deleteKey(
     ),
   );
   const key = await shapeKey(response.data);
-  if (!input.yes) return { dryRun: true, delete: key };
+  if (input.dryRun) return { dryRun: true, delete: key };
   await entitled(() =>
     client.delete(`/v1/alternativeDistributionKeys/${input.keyId}`),
   );
@@ -554,7 +557,7 @@ export async function deleteKey(
 
 export const requestPackageInput = z.object({
   versionId: versionIdSchema,
-  yes: yesSchema,
+  dryRun: dryRunSchema,
 });
 
 /** Asks Apple to build the alternative distribution package for an App Store version. */
@@ -568,7 +571,7 @@ export async function requestPackage(
       `Version ${input.versionId} already has alternative distribution package ${current.package.id}; read it with alt-distribution package-versions.`,
     );
   }
-  if (!input.yes)
+  if (input.dryRun)
     return { dryRun: true, request: { versionId: input.versionId } };
   const response = await entitled(() =>
     client.post<{ data: AscResource<PackageAttributes> }>(
@@ -594,7 +597,7 @@ export async function requestPackage(
 export const setMarketplaceInput = z.object({
   appId: appIdSchema,
   catalogUrl: httpsUrl("--catalog-url"),
-  yes: yesSchema,
+  dryRun: dryRunSchema,
 });
 
 /** Sets an app's marketplace catalog URL, creating its search details if there are none. */
@@ -609,9 +612,9 @@ export async function setMarketplace(
     catalogUrl: { from: before, to: input.catalogUrl },
   };
   if (before === input.catalogUrl) {
-    return { dryRun: !input.yes, unchanged: plan };
+    return { dryRun: input.dryRun, unchanged: plan };
   }
-  if (!input.yes) return { dryRun: true, set: plan };
+  if (input.dryRun) return { dryRun: true, set: plan };
   if (current) {
     await entitled(() =>
       client.patch(`/v1/marketplaceSearchDetails/${current.id}`, {
@@ -638,7 +641,7 @@ export async function setMarketplace(
 
 export const deleteMarketplaceInput = z.object({
   appId: appIdSchema,
-  yes: yesSchema,
+  dryRun: dryRunSchema,
 });
 
 /** Removes an app's marketplace search details. */
@@ -657,7 +660,7 @@ export async function deleteMarketplace(
     id: current.id,
     catalogUrl: current.attributes?.catalogUrl,
   };
-  if (!input.yes) return { dryRun: true, delete: shaped };
+  if (input.dryRun) return { dryRun: true, delete: shaped };
   await entitled(() =>
     client.delete(`/v1/marketplaceSearchDetails/${current.id}`),
   );
@@ -667,7 +670,7 @@ export async function deleteMarketplace(
 export const createMarketplaceWebhookInput = z.object({
   endpointUrl: httpsUrl("--endpoint-url"),
   secretFile: inputPath("--secret-file"),
-  yes: yesSchema,
+  dryRun: dryRunSchema,
 });
 
 /** Adds a marketplace webhook; the secret is read from a file and never printed. */
@@ -680,7 +683,7 @@ export async function createMarketplaceWebhook(
     endpointUrl: input.endpointUrl,
     secret: "(from --secret-file)",
   };
-  if (!input.yes) return { dryRun: true, create: plan };
+  if (input.dryRun) return { dryRun: true, create: plan };
   const response = await entitled(() =>
     client.post<{ data: AscResource<{ endpointUrl?: string }> }>(
       "/v1/marketplaceWebhooks",
@@ -706,7 +709,7 @@ export const setMarketplaceWebhookInput = z
     webhookId: webhookIdSchema,
     endpointUrl: httpsUrl("--endpoint-url").optional(),
     secretFile: inputPath("--secret-file").optional(),
-    yes: yesSchema,
+    dryRun: dryRunSchema,
   })
   .refine((input) => input.endpointUrl || input.secretFile, {
     message: "Give --endpoint-url, --secret-file or both.",
@@ -740,7 +743,7 @@ export async function setMarketplaceWebhook(
       : {}),
     ...(secret ? { secret: "(replaced from --secret-file)" } : {}),
   };
-  if (!input.yes) return { dryRun: true, set: plan };
+  if (input.dryRun) return { dryRun: true, set: plan };
   await entitled(() =>
     client.patch(`/v1/marketplaceWebhooks/${hook.id}`, {
       data: {
@@ -758,7 +761,7 @@ export async function setMarketplaceWebhook(
 
 export const deleteMarketplaceWebhookInput = z.object({
   webhookId: webhookIdSchema,
-  yes: yesSchema,
+  dryRun: dryRunSchema,
 });
 
 /** Deletes a marketplace webhook. */
@@ -767,7 +770,7 @@ export async function deleteMarketplaceWebhook(
   input: z.output<typeof deleteMarketplaceWebhookInput>,
 ) {
   const hook = await findWebhook(client, input.webhookId);
-  if (!input.yes) return { dryRun: true, delete: hook };
+  if (input.dryRun) return { dryRun: true, delete: hook };
   await entitled(() => client.delete(`/v1/marketplaceWebhooks/${hook.id}`));
   return { dryRun: false, deleted: hook };
 }

@@ -338,7 +338,7 @@ describe("devices", () => {
 });
 
 describe("certificates create", () => {
-  it("should list existing certificates and write nothing without --yes", async () => {
+  it("should list existing certificates and write nothing with --dry-run", async () => {
     const dir = await workdir();
     const client = mockClient({
       get: vi.fn(() =>
@@ -355,6 +355,7 @@ describe("certificates create", () => {
         join(dir, "dist.key"),
         "--cert-out",
         join(dir, "dist.cer"),
+        "--dry-run",
       ],
       client,
     );
@@ -383,7 +384,6 @@ describe("certificates create", () => {
         join(dir, "dist.key"),
         "--cert-out",
         join(dir, "dist.cer"),
-        "--yes",
       ],
       client,
     );
@@ -413,7 +413,6 @@ describe("certificates create", () => {
         keyOut,
         "--cert-out",
         certOut,
-        "--yes",
       ],
       client,
     );
@@ -481,7 +480,6 @@ describe("certificates create", () => {
         join(dir, "dist.key"),
         "--cert-out",
         join(dir, "dist.cer"),
-        "--yes",
       ],
       client,
     );
@@ -519,7 +517,6 @@ describe("certificates renew", () => {
         join(dir, "new.key"),
         "--cert-out",
         join(dir, "new.cer"),
-        "--yes",
       ],
       client,
     );
@@ -578,9 +575,12 @@ describe("certificates revoke", () => {
     });
   }
 
-  it("should list the profiles it would invalidate without --yes", async () => {
+  it("should list the profiles it would invalidate with --dry-run", async () => {
     const client = revokeClient();
-    const result = await run(["certificates", "revoke", "CERT1"], client);
+    const result = await run(
+      ["certificates", "revoke", "CERT1", "--dry-run"],
+      client,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.delete).not.toHaveBeenCalled();
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -590,12 +590,9 @@ describe("certificates revoke", () => {
     });
   });
 
-  it("should revoke with --yes", async () => {
+  it("should revoke", async () => {
     const client = revokeClient();
-    const result = await run(
-      ["certificates", "revoke", "CERT1", "--yes"],
-      client,
-    );
+    const result = await run(["certificates", "revoke", "CERT1"], client);
     expect(result.exitCode).toBe(0);
     expect(client.delete).toHaveBeenCalledWith("/v1/certificates/CERT1");
   });
@@ -618,6 +615,7 @@ describe("profiles create", () => {
         "CERT1",
         "--out",
         join(dir, "dev.mobileprovision"),
+        "--dry-run",
       ],
       mockClient(),
     );
@@ -660,7 +658,6 @@ describe("profiles create", () => {
         "D1,D2",
         "--out",
         out,
-        "--yes",
       ],
       client,
     );
@@ -741,7 +738,6 @@ describe("profiles renew", () => {
         "CERT2",
         "--out",
         join(dir, "dev.mobileprovision"),
-        "--yes",
       ],
       client,
     );
@@ -773,7 +769,7 @@ describe("profiles renew", () => {
       ) as AscClient["post"],
     );
     const result = await run(
-      ["profiles", "renew", "PROF1", "--out", join(dir, "x"), "--yes"],
+      ["profiles", "renew", "PROF1", "--out", join(dir, "x")],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -782,11 +778,11 @@ describe("profiles renew", () => {
     );
   });
 
-  it("should change nothing without --yes", async () => {
+  it("should change nothing with --dry-run", async () => {
     const dir = await workdir();
     const client = renewClient(vi.fn() as AscClient["post"]);
     const result = await run(
-      ["profiles", "renew", "PROF1", "--out", join(dir, "x")],
+      ["profiles", "renew", "PROF1", "--out", join(dir, "x"), "--dry-run"],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -801,7 +797,7 @@ describe("profiles renew", () => {
 });
 
 describe("profiles delete", () => {
-  it("should delete with --yes", async () => {
+  it("should delete", async () => {
     const client = mockClient({
       get: vi.fn(() =>
         Promise.resolve({
@@ -810,7 +806,7 @@ describe("profiles delete", () => {
       ) as AscClient["get"],
       delete: vi.fn(() => Promise.resolve()),
     });
-    const result = await run(["profiles", "delete", "PROF1", "--yes"], client);
+    const result = await run(["profiles", "delete", "PROF1"], client);
     expect(result.exitCode).toBe(0);
     expect(client.delete).toHaveBeenCalledWith("/v1/profiles/PROF1");
   });

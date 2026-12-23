@@ -40,7 +40,7 @@ export const notarizeSubmitInput = z.object({
   wait: z.boolean().default(false),
   timeout: z.coerce.number().int().min(1).max(180).default(30),
   interval: z.coerce.number().int().min(10).max(300).default(30),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export const notarizeSubmissionInput = z.object({
@@ -213,7 +213,7 @@ async function waitForSubmission(
 }
 
 /**
- * Submits a file for notarization. Without `yes`, checks the file and shows
+ * Submits a file for notarization. With `dryRun`, checks the file and shows
  * what would be sent. With `wait`, follows the submission until Apple
  * finishes checking it.
  */
@@ -228,7 +228,7 @@ export async function submitNotarization(
     action: "notarize",
     file: { name: software.name, size: software.size, sha256: hash },
   };
-  if (!input.yes) return { dryRun: true, ...planned };
+  if (input.dryRun) return { dryRun: true, ...planned };
 
   const { data: created } = await notary(() =>
     client.post<{ data: { id: string; attributes?: NewSubmissionAttributes } }>(

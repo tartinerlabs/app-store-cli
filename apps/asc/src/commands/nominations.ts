@@ -279,7 +279,7 @@ export const createNominationInput = z.object({
     .min(1)
     .max(4000),
   publishStartDate: dateTime("--publish-date"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates a draft nomination; `nominations submit` sends it to Apple. */
@@ -303,7 +303,7 @@ export async function createNomination(
     apps.push({ id: data.id, name: data.attributes?.name });
   }
   const attributes = attributesOf(input);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "create",
@@ -336,7 +336,7 @@ export async function createNomination(
 export const setNominationInput = z.object({
   nominationId: nominationIdSchema,
   ...fieldsSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Changes a draft nomination's fields. */
@@ -364,7 +364,7 @@ export async function setNomination(
     input.events !== undefined &&
     JSON.stringify([...input.events].sort()) !==
       JSON.stringify([...(nomination.eventIds ?? [])].sort());
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -400,7 +400,7 @@ export async function setNomination(
 
 export const submitNominationInput = z.object({
   nominationId: nominationIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -421,7 +421,7 @@ export async function submitNomination(
       `Nomination ${nomination.name ?? nomination.id} has a publish date in the past (${nomination.publishStartDate}); change it with nominations set first.`,
     );
   }
-  if (!input.yes) return { dryRun: true, action: "submit", nomination };
+  if (input.dryRun) return { dryRun: true, action: "submit", nomination };
   const { data } = await client.patch<{
     data: AscResource<NominationAttributes>;
   }>(`/v1/nominations/${input.nominationId}`, {

@@ -58,7 +58,7 @@ export const buildUploadInput = z.object({
   wait: z.boolean().default(false),
   timeout: z.coerce.number().int().min(1).max(180).default(30),
   interval: z.coerce.number().int().min(10).max(300).default(30),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 interface UploadStateDetail {
@@ -172,7 +172,7 @@ function shapeUpload(upload: AscResource<BuildUploadAttributes>) {
 }
 
 /**
- * Uploads a build. Without `yes`, checks the file and the app and shows
+ * Uploads a build. With `dryRun`, checks the file and the app and shows
  * what would be uploaded. With `wait`, follows the build until Apple
  * finishes processing it, as `builds wait` does.
  */
@@ -219,7 +219,7 @@ export async function uploadBuild(
       uti: binary.uti,
     },
   };
-  if (!input.yes) return { dryRun: true, action: "upload", ...planned };
+  if (input.dryRun) return { dryRun: true, action: "upload", ...planned };
 
   const checksum = await md5(input.file);
   const { data: upload } = await client.post<{

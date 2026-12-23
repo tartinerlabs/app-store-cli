@@ -67,9 +67,9 @@ describe("asc update", () => {
 
   it("refuses to run anywhere but its checkout", async () => {
     const runStep = vi.fn<StepRunner>();
-    for (const yes of [false, true]) {
+    for (const dryRun of [false, true]) {
       await expect(
-        updateCheckout({ yes }, runStep, tmpdir()),
+        updateCheckout({ dryRun }, runStep, tmpdir()),
       ).rejects.toBeInstanceOf(LocalCommandError);
     }
     expect(runStep).not.toHaveBeenCalled();
@@ -92,7 +92,10 @@ describe("asc update", () => {
       await symlink(binary, join(bin, "asc"));
       await copyFile(binary, join(bin, "copy"));
       const update = (name: string) =>
-        spawnSync(join(bin, name), ["update"], { cwd: root, encoding: "utf8" });
+        spawnSync(join(bin, name), ["update", "--dry-run"], {
+          cwd: root,
+          encoding: "utf8",
+        });
 
       const linked = update("asc");
       expect(linked.status).toBe(0);
@@ -109,9 +112,12 @@ describe("asc update", () => {
     }
   }, 60_000);
 
-  it("only prints the steps without --yes", async () => {
+  it("only prints the steps with --dry-run", async () => {
     const runStep = vi.fn<StepRunner>();
-    const { exitCode, stdout, stderr } = await run(["update"], runStep);
+    const { exitCode, stdout, stderr } = await run(
+      ["update", "--dry-run"],
+      runStep,
+    );
     expect(exitCode).toBe(0);
     expect(runStep).not.toHaveBeenCalled();
     expect(JSON.parse(stdout)).toEqual({
@@ -126,9 +132,9 @@ describe("asc update", () => {
     expect(stderr).toContain("Dry run");
   });
 
-  it("pulls, installs and builds in the checkout with --yes", async () => {
+  it("pulls, installs and builds in the checkout", async () => {
     const runStep = vi.fn<StepRunner>(async () => {});
-    const { exitCode, stdout } = await run(["update", "--yes"], runStep);
+    const { exitCode, stdout } = await run(["update"], runStep);
     expect(exitCode).toBe(0);
     expect(runStep.mock.calls).toEqual([
       ["git", ["pull", "--ff-only"], CHECKOUT],
@@ -144,7 +150,7 @@ describe("asc update", () => {
         throw new LocalCommandError("git pull --ff-only failed.");
       }
     });
-    const { exitCode, stderr } = await run(["update", "--yes"], runStep);
+    const { exitCode, stderr } = await run(["update"], runStep);
     expect(exitCode).toBe(1);
     expect(runStep).toHaveBeenCalledTimes(1);
     expect(stderr).toContain("[unavailable] git pull --ff-only failed.");

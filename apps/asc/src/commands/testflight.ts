@@ -218,7 +218,7 @@ export async function listBetaFeedback(
   };
 }
 
-const YES = z.boolean().default(false);
+const dryRunSchema = z.boolean().default(false);
 
 interface GroupDocument {
   data: AscResource<BetaGroupAttributes>;
@@ -284,13 +284,13 @@ const emailsSchema = z
 export const addTestersInput = z.object({
   group: groupIdSchema,
   emails: emailsSchema,
-  yes: YES,
+  dryRun: dryRunSchema,
 });
 
 /**
  * Adds testers to a group by email. Apple keeps a tester record per app, so
  * someone already testing the app is added to the group and anyone else is
- * invited. Without `yes`, only shows what would happen to each email.
+ * invited. With `dryRun`, only shows what would happen to each email.
  */
 export async function addTesters(
   client: AscClient,
@@ -323,7 +323,7 @@ export async function addTesters(
         : { email, change: "invite" },
     );
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "add-testers", group, testers };
   }
   const toAdd = testers.filter((tester) => tester.change === "add");
@@ -366,7 +366,7 @@ export const removeTestersInput = addTestersInput;
 
 /**
  * Removes testers from a group by email; they lose access to the group's
- * builds. Without `yes`, only shows which emails are in the group.
+ * builds. With `dryRun`, only shows which emails are in the group.
  */
 export async function removeTesters(
   client: AscClient,
@@ -389,7 +389,7 @@ export async function removeTesters(
         : { email, change: "none" },
     );
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "remove-testers", group, testers };
   }
   const toRemove = testers.filter((tester) => tester.change === "remove");
@@ -415,12 +415,12 @@ export async function removeTesters(
 export const addBuildInput = z.object({
   group: groupIdSchema,
   buildId: buildIdSchema,
-  yes: YES,
+  dryRun: dryRunSchema,
 });
 
 /**
  * Lets a group test a build. External groups can only get a build that passed
- * beta review. Without `yes`, only shows the group, the build and whether the
+ * beta review. With `dryRun`, only shows the group, the build and whether the
  * group already has it.
  */
 export async function addBuildToGroup(
@@ -441,7 +441,7 @@ export async function addBuildToGroup(
     limit: 1,
   });
   const changes = inGroup.data.length === 0;
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "add-build", group, build, changes };
   }
   if (changes) {
@@ -472,12 +472,12 @@ export const notesInput = z.object({
     .trim()
     .min(1, "The notes are empty.")
     .max(4000, "The notes are longer than 4000 characters."),
-  yes: YES,
+  dryRun: dryRunSchema,
 });
 
 /**
  * Sets a build's "What to Test" notes for one locale, creating that locale's
- * notes if the build has none. Without `yes`, shows the current notes and the
+ * notes if the build has none. With `dryRun`, shows the current notes and the
  * new ones.
  */
 export async function setBuildNotes(
@@ -498,7 +498,7 @@ export async function setBuildNotes(
   ).data[0];
   const current = existing?.attributes?.whatsNew ?? null;
   const changes = current !== input.whatsNew;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "notes",
@@ -683,13 +683,13 @@ async function missingReviewDetails(client: AscClient, appId: string) {
 
 export const submitBetaReviewInput = z.object({
   buildId: buildIdSchema,
-  yes: YES,
+  dryRun: dryRunSchema,
 });
 
 /**
  * Submits a build for beta app review, which a build needs before external
  * groups can test it. Refuses a build that is expired, not processed, or
- * whose app has blank review details, naming what is missing. Without `yes`,
+ * whose app has blank review details, naming what is missing. With `dryRun`,
  * only shows the build, its current submission and whether it would submit.
  */
 export async function submitBetaReview(
@@ -719,7 +719,7 @@ export async function submitBetaReview(
       `The app's beta app review details are missing: ${details.missing.join(", ")}. Fill them in under TestFlight > Test Information in App Store Connect, then run this again.`,
     );
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "submit-beta-review",
@@ -843,7 +843,7 @@ export const setBetaInfoInput = z
       .optional(),
     marketingUrl: urlSchema.optional(),
     privacyPolicyUrl: urlSchema.optional(),
-    yes: YES,
+    dryRun: dryRunSchema,
   })
   .refine(
     (input) => LOCALIZATION_FIELDS.some((field) => input[field] !== undefined),
@@ -852,7 +852,7 @@ export const setBetaInfoInput = z
 
 /**
  * Sets an app's beta app information for one locale, creating the locale if
- * the app has none for it. Without `yes`, shows the current and new values.
+ * the app has none for it. With `dryRun`, shows the current and new values.
  */
 export async function setBetaInfo(
   client: AscClient,
@@ -873,7 +873,7 @@ export async function setBetaInfo(
     ).map((field) => [field, input[field]]),
   );
   const changed = existing === undefined || Object.keys(changes).length > 0;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "beta-info",
@@ -940,7 +940,7 @@ export const setBetaReviewDetailsInput = z
       .max(4000, "The demo account password is too long.")
       .optional(),
     notes: detailText.optional(),
-    yes: YES,
+    dryRun: dryRunSchema,
   })
   .refine(
     (input) =>
@@ -953,7 +953,7 @@ export const setBetaReviewDetailsInput = z
 /**
  * Sets an app's beta app review details: the contact Apple's reviewers reach,
  * the demo account and notes. The demo account password is sent but never
- * printed. Without `yes`, shows the current details and what would change.
+ * printed. With `dryRun`, shows the current details and what would change.
  */
 export async function setBetaReviewDetails(
   client: AscClient,
@@ -991,7 +991,7 @@ export async function setBetaReviewDetails(
   }
   const setsPassword = input.demoAccountPassword !== undefined;
   const changed = Object.keys(changes).length > 0 || setsPassword;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "review-details",
@@ -1046,7 +1046,7 @@ export const createGroupInput = z
     publicLink: z.boolean().optional(),
     publicLinkLimit: publicLinkLimitSchema.optional(),
     feedback: z.boolean().optional(),
-    yes: YES,
+    dryRun: dryRunSchema,
   })
   .refine((input) => !input.internal || !input.publicLink, {
     message: "Only external groups have a public link.",
@@ -1059,8 +1059,8 @@ export const createGroupInput = z
   });
 
 /**
- * Creates a TestFlight group. Refuses a name the app already uses. Without
- * `yes`, shows the group that would be created.
+ * Creates a TestFlight group. Refuses a name the app already uses. With
+ * `dryRun`, shows the group that would be created.
  */
 export async function createGroup(
   client: AscClient,
@@ -1099,7 +1099,7 @@ export async function createGroup(
       ? {}
       : { feedbackEnabled: input.feedback }),
   };
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "create-group",
@@ -1126,18 +1126,21 @@ export async function createGroup(
   };
 }
 
-export const deleteGroupInput = z.object({ group: groupIdSchema, yes: YES });
+export const deleteGroupInput = z.object({
+  group: groupIdSchema,
+  dryRun: dryRunSchema,
+});
 
 /**
  * Deletes a TestFlight group; its testers lose access to the builds they got
- * through it. This cannot be undone. Without `yes`, shows the group.
+ * through it. This cannot be undone. With `dryRun`, shows the group.
  */
 export async function deleteGroup(
   client: AscClient,
   input: z.output<typeof deleteGroupInput>,
 ) {
   const { group, appId } = await readGroup(client, input.group);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "delete-group",
@@ -1160,7 +1163,7 @@ export const setGroupInput = z
       .union([z.literal(false), publicLinkLimitSchema])
       .optional(),
     feedback: z.boolean().optional(),
-    yes: YES,
+    dryRun: dryRunSchema,
   })
   .refine(
     (input) =>
@@ -1173,7 +1176,7 @@ export const setGroupInput = z
 
 /**
  * Renames a group or changes its public link, public link limit or feedback
- * setting. Refuses a public link on an internal group. Without `yes`, shows
+ * setting. Refuses a public link on an internal group. With `dryRun`, shows
  * the current settings and what would change.
  */
 export async function setGroup(
@@ -1236,7 +1239,7 @@ export async function setGroup(
     changes.feedbackEnabled = input.feedback;
   }
   const changed = Object.keys(changes).length > 0;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "set-group",
@@ -1266,7 +1269,7 @@ export const importTestersInput = z.object({
     .array(groupIdSchema)
     .min(1, "Give at least one group with --group.")
     .max(20, "Give at most 20 groups."),
-  yes: YES,
+  dryRun: dryRunSchema,
 });
 
 interface ImportRow {
@@ -1363,7 +1366,7 @@ async function testerGroupIds(client: AscClient, testerId: string) {
  * Adds every tester in a CSV file to one or more of an app's groups. Someone
  * already testing the app joins the groups they are not in; anyone else is
  * invited into all of them. Each row's result names the row, not the email.
- * Without `yes`, only shows what would happen to each row.
+ * With `dryRun`, only shows what would happen to each row.
  */
 export async function importTesters(
   client: AscClient,
@@ -1420,7 +1423,7 @@ export async function importTesters(
     add: items.filter((item) => item.change === "add").length,
     none: items.filter((item) => item.change === "none").length,
   });
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "import-testers",
@@ -1557,11 +1560,14 @@ export async function exportTesters(
   };
 }
 
-export const notifyInput = z.object({ buildId: buildIdSchema, yes: YES });
+export const notifyInput = z.object({
+  buildId: buildIdSchema,
+  dryRun: dryRunSchema,
+});
 
 /**
  * Sends a build's "new build available" notification to its testers, for an
- * app that does not notify them automatically. Without `yes`, shows the build.
+ * app that does not notify them automatically. With `dryRun`, shows the build.
  */
 export async function notifyTesters(
   client: AscClient,
@@ -1573,7 +1579,7 @@ export async function notifyTesters(
       `Build ${build.version} has expired; testers cannot install it.`,
     );
   }
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "notify", build };
   }
   await client.post("/v1/buildBetaNotifications", {

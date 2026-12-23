@@ -99,14 +99,14 @@ export const installSigningInput = z.object({
   key: z.string().trim().min(1).optional(),
   profile: z.array(z.string().trim().min(1)).optional(),
   profilesDir: z.string().trim().min(1).optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Imports a certificate and its private key into a keychain (created when
  * asked), unlocks it, lets codesign use the key without a prompt and adds the
  * keychain to the user's search list; copies profiles to Xcode's profiles
- * directory as <UUID>.mobileprovision. Without `yes`, only checks the files.
+ * directory as <UUID>.mobileprovision. With `dryRun`, only checks the files.
  */
 export async function installSigning(
   input: z.output<typeof installSigningInput>,
@@ -170,7 +170,7 @@ export async function installSigning(
       installTo: join(profilesDir, `${profile.uuid}.mobileprovision`),
     })),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
 
   const done: string[] = [];
   const step = async (name: string, args: string[]) => {
@@ -267,10 +267,10 @@ export async function installSigning(
 
 export const uninstallSigningInput = z.object({
   keychain: keychainSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Removes a keychain from the search list and deletes it. Without `yes`, only shows which. */
+/** Removes a keychain from the search list and deletes it. With `dryRun`, only shows which. */
 export async function uninstallSigning(
   input: z.output<typeof uninstallSigningInput>,
 ) {
@@ -287,7 +287,7 @@ export async function uninstallSigning(
   const list = await searchList();
   const inSearchList = list.includes(keychain);
   const plan = { action: "signing-uninstall", keychain, inSearchList };
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       ...plan,

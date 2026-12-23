@@ -247,6 +247,7 @@ describe("review-details set", () => {
         "ada@example.com",
         "--demo-account-password",
         SECRET,
+        "--dry-run",
       ],
       client,
     );
@@ -266,7 +267,7 @@ describe("review-details set", () => {
     vi.stubEnv("ASC_DEMO_ACCOUNT_PASSWORD", SECRET);
     const client = reviewClient();
     const result = await run(
-      ["review-details", "set", "V1", "--no-demo-account-required", "--yes"],
+      ["review-details", "set", "V1", "--no-demo-account-required"],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -295,7 +296,6 @@ describe("review-details set", () => {
         "Ada",
         "--contact-phone",
         "+44 20 7946 0000",
-        "--yes",
       ],
       client,
     );
@@ -323,14 +323,7 @@ describe("review-details set", () => {
       }),
     );
     const result = await run(
-      [
-        "review-details",
-        "set",
-        "V1",
-        "--demo-account-password",
-        SECRET,
-        "--yes",
-      ],
+      ["review-details", "set", "V1", "--demo-account-password", SECRET],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -341,7 +334,7 @@ describe("review-details set", () => {
   it("refuses a version past the editable states", async () => {
     const client = reviewClient({ state: "IN_REVIEW" });
     const result = await run(
-      ["review-details", "set", "V1", "--notes", "x", "--yes"],
+      ["review-details", "set", "V1", "--notes", "x"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -360,6 +353,7 @@ describe("review-details set", () => {
         "nope",
         "--demo-account-password",
         SECRET,
+        "--dry-run",
       ],
       client,
     );
@@ -374,7 +368,10 @@ describe("review-details attach and detach", () => {
     const file = join(dir, "demo.mov");
     await writeFile(file, "abcdef");
     const client = reviewClient();
-    const result = await run(["review-details", "attach", "V1", file], client);
+    const result = await run(
+      ["review-details", "attach", "V1", file, "--dry-run"],
+      client,
+    );
     expect(result.exitCode).toBe(0);
     expect(client.post).not.toHaveBeenCalled();
     expect(client.upload).not.toHaveBeenCalled();
@@ -389,10 +386,7 @@ describe("review-details attach and detach", () => {
     const file = join(dir, "demo.mov");
     await writeFile(file, "abcdef");
     const client = reviewClient({ detail: null });
-    const result = await run(
-      ["review-details", "attach", "V1", file, "--yes"],
-      client,
-    );
+    const result = await run(["review-details", "attach", "V1", file], client);
     expect(result.exitCode).toBe(0);
     expect(client.post).toHaveBeenCalledWith("/v1/appStoreReviewAttachments", {
       data: {
@@ -439,17 +433,17 @@ describe("review-details attach and detach", () => {
     await writeFile(file, "abcdef");
     const client = reviewClient();
     vi.mocked(client.upload).mockRejectedValue(new AscApiError(500, {}));
-    const result = await run(
-      ["review-details", "attach", "V1", file, "--yes"],
-      client,
-    );
+    const result = await run(["review-details", "attach", "V1", file], client);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("review-details detach AT9");
   });
 
   it("removes an attachment after showing it", async () => {
     const client = reviewClient();
-    const dry = await run(["review-details", "detach", "AT1"], client);
+    const dry = await run(
+      ["review-details", "detach", "AT1", "--dry-run"],
+      client,
+    );
     expect(dry.exitCode).toBe(0);
     expect(client.delete).not.toHaveBeenCalled();
     expect(dry.json()).toMatchObject({
@@ -457,10 +451,7 @@ describe("review-details attach and detach", () => {
       version: { id: "V1" },
       attachment: { id: "AT1", fileName: "demo.mov" },
     });
-    const done = await run(
-      ["review-details", "detach", "AT1", "--yes"],
-      client,
-    );
+    const done = await run(["review-details", "detach", "AT1"], client);
     expect(done.exitCode).toBe(0);
     expect(client.delete).toHaveBeenCalledWith(
       "/v1/appStoreReviewAttachments/AT1",

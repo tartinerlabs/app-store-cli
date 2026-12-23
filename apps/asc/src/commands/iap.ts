@@ -603,7 +603,7 @@ export async function readSubscriptionPrices(
 // ---------------------------------------------------------------------------
 // Writes: creating products, their localizations, prices, availability,
 // review screenshots and submissions. Each reads what it changes first and,
-// without `yes`, returns that with the planned change.
+// with `dryRun`, returns that with the planned change.
 
 export const SUBSCRIPTION_PERIODS = [
   "ONE_WEEK",
@@ -670,7 +670,7 @@ export const createIapInput = z.object({
   referenceName: referenceNameSchema,
   familySharable: z.boolean().optional(),
   reviewNote: reviewNoteSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates an in-app purchase; localize, price and make it available before submitting it. */
@@ -685,7 +685,7 @@ export async function createIap(
     familySharable: input.familySharable,
     reviewNote: input.reviewNote,
   };
-  if (!input.yes) return { dryRun: true, appId: input.appId, attributes };
+  if (input.dryRun) return { dryRun: true, appId: input.appId, attributes };
   const { data } = await client.post<{ data: AscResource<Attributes> }>(
     "/v2/inAppPurchases",
     {
@@ -704,7 +704,7 @@ export const setIapInput = z.object({
   referenceName: referenceNameSchema.optional(),
   reviewNote: reviewNoteSchema.optional(),
   familySharable: z.boolean().optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Changes an in-app purchase's reference name, review note or family sharing. */
@@ -720,8 +720,8 @@ export async function setIap(
     familySharable: input.familySharable,
   });
   const plan = { inAppPurchase: shapeIap(data), changes: changed };
-  if (!input.yes || Object.keys(changed).length === 0) {
-    return { dryRun: !input.yes, ...plan };
+  if (input.dryRun || Object.keys(changed).length === 0) {
+    return { dryRun: input.dryRun, ...plan };
   }
   const updated = await client.patch<{ data: AscResource<Attributes> }>(path, {
     data: { type: "inAppPurchases", id: input.iapId, attributes: changed },
@@ -735,7 +735,7 @@ interface LocalizeTarget {
   parent: { relationship: string; type: string; id: string };
   locale: string;
   values: Record<string, string | undefined>;
-  yes: boolean;
+  dryRun: boolean;
 }
 
 /** Creates the locale's localization, or changes the one that exists. */
@@ -758,8 +758,8 @@ async function localize(client: AscClient, target: LocalizeTarget) {
       : null,
     changes: changed,
   };
-  if (!target.yes || Object.keys(changed).length === 0) {
-    return { dryRun: !target.yes, ...plan };
+  if (target.dryRun || Object.keys(changed).length === 0) {
+    return { dryRun: target.dryRun, ...plan };
   }
   if (existing) {
     await client.patch(`/v1/${target.type}/${existing.id}`, {
@@ -800,7 +800,7 @@ export const localizeIapInput = z.object({
   locale: localeSchema,
   name: nameSchema,
   description: descriptionSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Sets one locale's display name and description of an in-app purchase. */
@@ -820,7 +820,7 @@ export async function localizeIap(
       },
       locale: input.locale,
       values: { name: input.name, description: input.description },
-      yes: input.yes,
+      dryRun: input.dryRun,
     })),
   };
 }
@@ -832,7 +832,7 @@ export const priceIapInput = z.object({
   override: overridesSchema,
   startDate: dateSchema.optional(),
   dropScheduled: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -886,7 +886,7 @@ export async function priceIap(
     currentManualPrices: existing,
     newManualPrices: planned,
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const iap = relationship("inAppPurchases", input.iapId);
   await client.post("/v1/inAppPurchasePriceSchedules", {
     data: {
@@ -942,7 +942,7 @@ function territoryChanges(current: string[], wanted: string[]) {
 export const iapAvailabilityInput = z.object({
   iapId: idSchema("iap"),
   ...territoriesInput,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Sets the territories an in-app purchase is sold in, replacing the current list. */
@@ -967,7 +967,7 @@ export async function setIapAvailability(
     territoryCount: territories.length,
     ...territoryChanges(current?.territories ?? [], territories),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   await client.post("/v1/inAppPurchaseAvailabilities", {
     data: {
       type: "inAppPurchaseAvailabilities",
@@ -1015,7 +1015,7 @@ interface ScreenshotTarget {
   parent: { relationship: string; type: string; id: string };
   currentPath: string;
   file: string;
-  yes: boolean;
+  dryRun: boolean;
 }
 
 /**
@@ -1042,7 +1042,7 @@ async function uploadReviewScreenshot(
     fileSize: bytes.length,
     replaces: old,
   };
-  if (!target.yes) return { dryRun: true, ...plan };
+  if (target.dryRun) return { dryRun: true, ...plan };
   if (old) await client.delete(`/v1/${target.type}/${old.id}`);
   const reserved = await client.post<{
     data: AscResource<ScreenshotAttributes>;
@@ -1097,7 +1097,7 @@ async function uploadReviewScreenshot(
 export const reviewScreenshotInput = z.object({
   id: idSchema("iap or subscriptions"),
   file: z.string({ error: "Give the image with --file." }).min(1),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export const reviewScreenshotReadInput = z.object({
@@ -1134,7 +1134,7 @@ export async function uploadIapReviewScreenshot(
       },
       currentPath: `/v2/inAppPurchases/${input.id}/appStoreReviewScreenshot`,
       file: input.file,
-      yes: input.yes,
+      dryRun: input.dryRun,
     })),
   };
 }
@@ -1149,7 +1149,7 @@ const SUBMITTABLE = new Set([
 export const submitIapInput = z.object({
   iapId: idSchema("iap"),
   app: appIdSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -1169,7 +1169,7 @@ const APPROVED_BEFORE = new Set([
  * with an app version, and answers this API with a 409. Apple's purchase
  * resource has no `app` relationship, so that case is checked only when
  * `--app` names the app: with none of its purchases or subscriptions ever
- * approved, the dry run says so and `--yes` refuses before posting.
+ * approved, the dry run says so and a real run refuses before posting.
  */
 export async function submitIap(
   client: AscClient,
@@ -1220,7 +1220,7 @@ export async function submitIap(
   }
   const firstNote =
     "This is the app's first in-app purchase: Apple reviews it only with an app version. On the App Store Connect website, add it for review on the version's page (In-App Purchases and Subscriptions) and submit the version.";
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       inAppPurchase: product,
@@ -1256,7 +1256,7 @@ function requireSubmittable(state: unknown, what: string) {
 export const createSubscriptionGroupInput = z.object({
   appId: appIdSchema,
   referenceName: referenceNameSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates a subscription group; add subscriptions to it with subscriptions create. */
@@ -1282,7 +1282,7 @@ export async function createSubscriptionGroup(
     referenceName: input.referenceName,
     existingGroups: groups.data.length,
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const { data } = await client.post<{ data: AscResource }>(
     "/v1/subscriptionGroups",
     {
@@ -1301,7 +1301,7 @@ export const localizeSubscriptionGroupInput = z.object({
   locale: localeSchema,
   name: nameSchema,
   customAppName: z.string().trim().min(1).max(30).optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Sets one locale's display name, and optionally the app name shown with it, of a subscription group. */
@@ -1321,7 +1321,7 @@ export async function localizeSubscriptionGroup(
       },
       locale: input.locale,
       values: { name: input.name, customAppName: input.customAppName },
-      yes: input.yes,
+      dryRun: input.dryRun,
     })),
   };
 }
@@ -1338,7 +1338,7 @@ export const createSubscriptionInput = z.object({
   groupLevel: groupLevelSchema.optional(),
   familySharable: z.boolean().optional(),
   reviewNote: reviewNoteSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Creates an auto-renewable subscription in a group, at a level (1 is the highest). */
@@ -1363,7 +1363,7 @@ export async function createSubscription(
     attributes,
     groupSubscriptions: existing.data.map(shapeSubscription),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const { data } = await client.post<{ data: AscResource<Attributes> }>(
     "/v1/subscriptions",
     {
@@ -1386,7 +1386,7 @@ export const setSubscriptionInput = z.object({
   groupLevel: groupLevelSchema.optional(),
   familySharable: z.boolean().optional(),
   reviewNote: reviewNoteSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Changes a subscription's reference name, period, level, family sharing or review note. */
@@ -1404,8 +1404,8 @@ export async function setSubscription(
     reviewNote: input.reviewNote,
   });
   const plan = { subscription: shapeSubscription(data), changes: changed };
-  if (!input.yes || Object.keys(changed).length === 0) {
-    return { dryRun: !input.yes, ...plan };
+  if (input.dryRun || Object.keys(changed).length === 0) {
+    return { dryRun: input.dryRun, ...plan };
   }
   const updated = await client.patch<{ data: AscResource<Attributes> }>(path, {
     data: {
@@ -1426,7 +1426,7 @@ export const localizeSubscriptionInput = z.object({
   locale: localeSchema,
   name: nameSchema,
   description: descriptionSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Sets one locale's display name and description of a subscription. */
@@ -1446,7 +1446,7 @@ export async function localizeSubscription(
       },
       locale: input.locale,
       values: { name: input.name, description: input.description },
-      yes: input.yes,
+      dryRun: input.dryRun,
     })),
   };
 }
@@ -1531,7 +1531,7 @@ export const priceSubscriptionInput = z
     tier: tiersSchema,
     startDate: dateSchema.optional(),
     preserveCurrentPrice: z.boolean().default(true),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => input.tier.length === 0 || input.override.length === 0, {
     message:
@@ -1738,7 +1738,7 @@ export async function priceSubscription(
         ? { changeType: changes.get(point.territory) }
         : {}),
     }));
-  if (!input.yes) {
+  if (input.dryRun) {
     const priced = new Set(current.prices.map((price) => price.territory));
     const changes = await previewPriceChange(
       client,
@@ -1810,7 +1810,7 @@ export const subscriptionAvailabilityInput = z.object({
   subscriptionId: idSchema("subscriptions"),
   ...territoriesInput,
   planType: z.enum(PLAN_TYPES).default("UPFRONT"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -1860,7 +1860,7 @@ export async function setSubscriptionAvailability(
     territoryCount: territories.length,
     ...territoryChanges(currentTerritories, territories),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const availableTerritories = {
     data: territories.map((id) => ({ type: "territories", id })),
   };
@@ -1918,14 +1918,14 @@ export async function uploadSubscriptionReviewScreenshot(
       },
       currentPath: `/v1/subscriptions/${input.id}/appStoreReviewScreenshot`,
       file: input.file,
-      yes: input.yes,
+      dryRun: input.dryRun,
     })),
   };
 }
 
 export const submitSubscriptionInput = z.object({
   subscriptionId: idSchema("subscriptions"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** Submits a subscription for review; a group's first subscription goes with the next app version. */
@@ -1941,7 +1941,7 @@ export async function submitSubscription(
     subscription.state,
     `Subscription ${input.subscriptionId}`,
   );
-  if (!input.yes) return { dryRun: true, subscription };
+  if (input.dryRun) return { dryRun: true, subscription };
   await client.post("/v1/subscriptionSubmissions", {
     data: {
       type: "subscriptionSubmissions",

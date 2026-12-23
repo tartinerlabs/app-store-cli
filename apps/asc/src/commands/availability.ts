@@ -100,12 +100,12 @@ export const setAvailabilityInput = z.object({
   available: z.boolean().optional(),
   preOrder: z.boolean().optional(),
   releaseDate: dateSchema.optional(),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Adds an app to territories, or removes it from them, and turns pre-orders
- * on or off there with the release date. Without `yes`, shows each
+ * on or off there with the release date. With `dryRun`, shows each
  * territory's current availability, pre-order, release date, content
  * statuses and what would change.
  *
@@ -171,7 +171,7 @@ export async function setAvailability(
   const changing = territories.filter(
     (item) => Object.keys(diff(item)).length > 0,
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action,

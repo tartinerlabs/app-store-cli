@@ -186,7 +186,7 @@ export const createVersionInput = z
     copyright: copyrightSchema.optional(),
     releaseType: z.enum(RELEASE_TYPES).optional(),
     releaseDate: releaseDateSchema.optional(),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -281,7 +281,7 @@ export async function createVersion(
       })),
     },
   };
-  if (!input.yes) return { dryRun: true, ...base };
+  if (input.dryRun) return { dryRun: true, ...base };
 
   const { data: created } = await client.post<{
     data: AscResource<VersionAttributes>;
@@ -366,7 +366,7 @@ export const setVersionInput = z
     releaseType: z.enum(RELEASE_TYPES).optional(),
     releaseDate: releaseDateSchema.optional(),
     copyright: copyrightSchema.optional(),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine(
     (input) =>
@@ -460,7 +460,7 @@ export async function setVersion(
   ) as Partial<Record<SetField, string>>;
   const changed = Object.keys(update);
   const base = { action: "set", version, current, update };
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   if (changed.length > 0) {

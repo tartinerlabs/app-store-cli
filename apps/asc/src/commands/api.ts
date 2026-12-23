@@ -21,7 +21,7 @@ export const apiInput = z.object({
   /** The request body as text, already read from the --body file or stdin. */
   body: z.string().optional(),
   paginate: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /** The path (with any query it carries) on the API host; anything else is refused. */
@@ -120,9 +120,9 @@ export async function apiGet(
 }
 
 /**
- * Sends a POST, PATCH or DELETE. Without `yes`, checks the input and shows
- * the request that would be sent; with it, prints Apple's response (null for
- * a 204).
+ * Sends a POST, PATCH or DELETE. With `dryRun`, checks the input and shows
+ * the request that would be sent; without it, sends the request and prints
+ * Apple's response (null for a 204).
  */
 export async function apiWrite(
   client: AscClient,
@@ -146,7 +146,7 @@ export async function apiWrite(
   }
   const path = `${url.pathname}${url.search}`;
   const request = { method: input.method, path, body };
-  if (!input.yes) return { dryRun: true, request };
+  if (input.dryRun) return { dryRun: true, request };
 
   let response: unknown;
   if (input.method === "POST") response = await client.post(path, body);

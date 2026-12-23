@@ -87,10 +87,10 @@ afterEach(() => {
 });
 
 describe("xcode-cloud start", () => {
-  it("should show the workflow and branch without --yes and start nothing", async () => {
+  it("should show the workflow and branch with --dry-run and start nothing", async () => {
     const asc = client();
     const result = await runCli(
-      ["xcode-cloud", "start", "WF1", "--branch", "main"],
+      ["xcode-cloud", "start", "WF1", "--branch", "main", "--dry-run"],
       asc,
     );
     expect(result.exitCode).toBe(0);
@@ -105,12 +105,12 @@ describe("xcode-cloud start", () => {
     expect(result.stderr).toContain("Dry run");
   });
 
-  it("should start a clean build of a tag with --yes", async () => {
+  it("should start a clean build of a tag", async () => {
     const asc = client({
       post: vi.fn(async () => run("RUN9", "PENDING")) as AscClient["post"],
     });
     const result = await runCli(
-      ["xcode-cloud", "start", "WF1", "--tag", "main", "--clean", "--yes"],
+      ["xcode-cloud", "start", "WF1", "--tag", "main", "--clean"],
       asc,
     );
     expect(result.exitCode).toBe(0);
@@ -136,10 +136,7 @@ describe("xcode-cloud start", () => {
     const asc = client({
       post: vi.fn(async () => run("RUN9", "PENDING")) as AscClient["post"],
     });
-    await runCli(
-      ["xcode-cloud", "start", "WF1", "--pull-request", "12", "--yes"],
-      asc,
-    );
+    await runCli(["xcode-cloud", "start", "WF1", "--pull-request", "12"], asc);
     expect(vi.mocked(asc.post).mock.calls[0]?.[1]).toMatchObject({
       data: {
         relationships: {
@@ -148,7 +145,7 @@ describe("xcode-cloud start", () => {
       },
     });
     const closed = await runCli(
-      ["xcode-cloud", "start", "WF1", "--pull-request", "13"],
+      ["xcode-cloud", "start", "WF1", "--pull-request", "13", "--dry-run"],
       asc,
     );
     expect(closed.exitCode).toBe(1);
@@ -157,16 +154,28 @@ describe("xcode-cloud start", () => {
 
   it("should refuse an unknown branch and a missing or doubled reference", async () => {
     const unknown = await runCli(
-      ["xcode-cloud", "start", "WF1", "--branch", "nope"],
+      ["xcode-cloud", "start", "WF1", "--branch", "nope", "--dry-run"],
       client(),
     );
     expect(unknown.stderr).toContain("[not_found] No branch named nope");
-    const none = await runCli(["xcode-cloud", "start", "WF1"], client());
+    const none = await runCli(
+      ["xcode-cloud", "start", "WF1", "--dry-run"],
+      client(),
+    );
     expect(none.stderr).toContain(
       "Give one of --branch, --tag or --pull-request.",
     );
     const both = await runCli(
-      ["xcode-cloud", "start", "WF1", "--branch", "a", "--tag", "b"],
+      [
+        "xcode-cloud",
+        "start",
+        "WF1",
+        "--branch",
+        "a",
+        "--tag",
+        "b",
+        "--dry-run",
+      ],
       client(),
     );
     expect(both.exitCode).toBe(1);
@@ -193,7 +202,6 @@ describe("xcode-cloud start", () => {
         "--wait",
         "--interval",
         "10",
-        "--yes",
       ],
       asc,
       { sleep, now: () => 0 },
@@ -212,7 +220,7 @@ describe("xcode-cloud start", () => {
       }) as AscClient["post"],
     });
     const result = await runCli(
-      ["xcode-cloud", "start", "WF1", "--branch", "main", "--yes"],
+      ["xcode-cloud", "start", "WF1", "--branch", "main"],
       asc,
     );
     expect(result.stderr).toContain("[permission]");
@@ -221,14 +229,17 @@ describe("xcode-cloud start", () => {
 });
 
 describe("xcode-cloud rerun", () => {
-  it("should show the run without --yes and rebuild it with --yes", async () => {
+  it("should show the run with --dry-run, then rebuild it", async () => {
     const asc = mockClient({
       get: vi.fn(async () =>
         run("RUN1", "COMPLETE", "FAILED"),
       ) as AscClient["get"],
       post: vi.fn(async () => run("RUN2", "PENDING")) as AscClient["post"],
     });
-    const dry = await runCli(["xcode-cloud", "rerun", "RUN1"], asc);
+    const dry = await runCli(
+      ["xcode-cloud", "rerun", "RUN1", "--dry-run"],
+      asc,
+    );
     expect(JSON.parse(dry.stdout)).toMatchObject({
       dryRun: true,
       run: { id: "RUN1" },
@@ -236,7 +247,7 @@ describe("xcode-cloud rerun", () => {
     expect(asc.post).not.toHaveBeenCalled();
 
     vi.mocked(console.log).mockClear();
-    const done = await runCli(["xcode-cloud", "rerun", "RUN1", "--yes"], asc);
+    const done = await runCli(["xcode-cloud", "rerun", "RUN1"], asc);
     expect(done.exitCode).toBe(0);
     expect(asc.post).toHaveBeenCalledWith("/v1/ciBuildRuns", {
       data: {
@@ -256,7 +267,7 @@ describe("xcode-cloud rerun", () => {
     });
     let clock = 0;
     const result = await runCli(
-      ["xcode-cloud", "rerun", "RUN1", "--wait", "--timeout", "1", "--yes"],
+      ["xcode-cloud", "rerun", "RUN1", "--wait", "--timeout", "1"],
       asc,
       {
         sleep: async (ms) => {

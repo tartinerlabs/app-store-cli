@@ -205,12 +205,12 @@ export const inviteInput = z.object({
   roles: assignableRoles,
   apps: appList,
   provisioning: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Invites someone to the team. Without --app they see every app; with it,
- * only those. Without `yes`, only shows the invitation it would send.
+ * only those. With `dryRun`, only shows the invitation it would send.
  */
 export async function inviteUser(
   client: AscClient,
@@ -225,7 +225,7 @@ export async function inviteUser(
     provisioningAllowed: input.provisioning,
     visibleApps: input.apps.length === 0 ? "all" : input.apps,
   };
-  if (!input.yes) {
+  if (input.dryRun) {
     return { dryRun: true, action: "invite", invitation };
   }
   const created = await withRoleHint(() =>
@@ -293,7 +293,7 @@ export const setUserInput = z
     apps: appList,
     allApps: z.boolean().default(false),
     provisioning: z.boolean().optional(),
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .refine((input) => !(input.allApps && input.apps.length > 0), {
     message: "Give --app or --all-apps, not both.",
@@ -312,7 +312,7 @@ export const setUserInput = z
 
 /**
  * Changes a user's roles, visible apps or provisioning access. --role and
- * --app replace the current lists. Without `yes`, only shows the user and
+ * --app replace the current lists. With `dryRun`, only shows the user and
  * the change.
  */
 export async function setUser(
@@ -337,7 +337,7 @@ export async function setUser(
       ...attributes,
       ...(input.apps.length > 0 ? { visibleApps: input.apps } : {}),
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "set", user, change };
     }
     await client.patch(`/v1/users/${input.userId}`, {
@@ -366,12 +366,12 @@ export async function setUser(
 
 export const removeUserInput = z.object({
   userId: userIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Removes a user from the team. This cannot be undone: they need a new
- * invitation to come back. Without `yes`, only shows the user.
+ * invitation to come back. With `dryRun`, only shows the user.
  */
 export async function removeUser(
   client: AscClient,
@@ -379,7 +379,7 @@ export async function removeUser(
 ) {
   return withRoleHint(async () => {
     const user = await readUser(client, input.userId);
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "remove",
@@ -394,10 +394,10 @@ export async function removeUser(
 
 export const cancelInvitationInput = z.object({
   invitationId: idSchema("users invitations"),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
-/** Cancels a pending invitation, so its link stops working. Without `yes`, only shows it. */
+/** Cancels a pending invitation, so its link stops working. With `dryRun`, only shows it. */
 export async function cancelInvitation(
   client: AscClient,
   input: z.output<typeof cancelInvitationInput>,
@@ -421,7 +421,7 @@ export async function cancelInvitation(
       "limit[visibleApps]": 50,
     });
     const invitation = shapePerson(document, document.data, false);
-    if (!input.yes) {
+    if (input.dryRun) {
       return { dryRun: true, action: "cancel", invitation };
     }
     await client.delete(`/v1/userInvitations/${input.invitationId}`);

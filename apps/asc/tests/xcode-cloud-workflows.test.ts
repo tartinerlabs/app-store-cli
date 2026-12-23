@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe("xcode-cloud workflows set", () => {
-  it("should show the current and new values without --yes and change nothing", async () => {
+  it("should show the current and new values with --dry-run and change nothing", async () => {
     const asc = client();
     const result = await runCli(
       [
@@ -49,6 +49,7 @@ describe("xcode-cloud workflows set", () => {
         "--project",
         "apps/apple/App.xcodeproj",
         "--enabled",
+        "--dry-run",
       ],
       asc,
     );
@@ -68,7 +69,7 @@ describe("xcode-cloud workflows set", () => {
     expect(result.stderr).toContain("Dry run");
   });
 
-  it("should patch only the fields that differ with --yes", async () => {
+  it("should patch only the fields that differ", async () => {
     const asc = client();
     const result = await runCli(
       [
@@ -82,7 +83,6 @@ describe("xcode-cloud workflows set", () => {
         "Release",
         "--no-enabled",
         "--clean",
-        "--yes",
       ],
       asc,
     );
@@ -109,7 +109,7 @@ describe("xcode-cloud workflows set", () => {
   it("should send nothing when every value is already set", async () => {
     const asc = client();
     const result = await runCli(
-      ["xcode-cloud", "workflows", "set", "WF1", "--no-clean", "--yes"],
+      ["xcode-cloud", "workflows", "set", "WF1", "--no-clean"],
       asc,
     );
     expect(result.exitCode).toBe(0);
@@ -119,14 +119,22 @@ describe("xcode-cloud workflows set", () => {
 
   it("should refuse no fields and an absolute project path", async () => {
     const none = await runCli(
-      ["xcode-cloud", "workflows", "set", "WF1"],
+      ["xcode-cloud", "workflows", "set", "WF1", "--dry-run"],
       client(),
     );
     expect(none.exitCode).toBe(1);
     expect(none.stderr).toContain("Give at least one field");
 
     const absolute = await runCli(
-      ["xcode-cloud", "workflows", "set", "WF1", "--project", "/App.xcodeproj"],
+      [
+        "xcode-cloud",
+        "workflows",
+        "set",
+        "WF1",
+        "--project",
+        "/App.xcodeproj",
+        "--dry-run",
+      ],
       client(),
     );
     expect(absolute.exitCode).toBe(1);
@@ -152,7 +160,7 @@ describe("xcode-cloud workflows set", () => {
       }) as AscClient["patch"],
     });
     const result = await runCli(
-      ["xcode-cloud", "workflows", "set", "WF1", "--no-enabled", "--yes"],
+      ["xcode-cloud", "workflows", "set", "WF1", "--no-enabled"],
       asc,
     );
     expect(result.stderr).toContain("[permission]");

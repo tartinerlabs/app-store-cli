@@ -87,7 +87,7 @@ function categoriesClient(state = "PREPARE_FOR_SUBMISSION") {
 }
 
 describe("app-info categories", () => {
-  it("shows the current and new categories without --yes", async () => {
+  it("shows the current and new categories with --dry-run", async () => {
     const { client, patch } = categoriesClient();
     const result = await run(
       [
@@ -98,6 +98,7 @@ describe("app-info categories", () => {
         "games_puzzle",
         "--secondary",
         "EDUCATION",
+        "--dry-run",
       ],
       client,
     );
@@ -118,7 +119,7 @@ describe("app-info categories", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("patches only the changed relationships with --yes", async () => {
+  it("patches only the changed relationships", async () => {
     const { client, patch } = categoriesClient();
     const result = await run(
       [
@@ -129,7 +130,6 @@ describe("app-info categories", () => {
         "none",
         "--secondary",
         "EDUCATION",
-        "--yes",
       ],
       client,
     );
@@ -151,7 +151,7 @@ describe("app-info categories", () => {
   it("names the valid categories and subcategories", async () => {
     const { client } = categoriesClient();
     const unknown = await run(
-      ["app-info", "categories", "AI1", "--primary", "FOOD"],
+      ["app-info", "categories", "AI1", "--primary", "FOOD", "--dry-run"],
       client,
     );
     expect(unknown.exitCode).toBe(1);
@@ -160,7 +160,7 @@ describe("app-info categories", () => {
     );
     // Changing the primary leaves its old subcategory behind.
     const orphan = await run(
-      ["app-info", "categories", "AI1", "--primary", "EDUCATION"],
+      ["app-info", "categories", "AI1", "--primary", "EDUCATION", "--dry-run"],
       client,
     );
     expect(orphan.stderr).toContain("EDUCATION has no subcategories");
@@ -169,7 +169,7 @@ describe("app-info categories", () => {
   it("refuses an app info that is live", async () => {
     const { client } = categoriesClient("READY_FOR_DISTRIBUTION");
     const result = await run(
-      ["app-info", "categories", "AI1", "--primary", "GAMES"],
+      ["app-info", "categories", "AI1", "--primary", "GAMES", "--dry-run"],
       client,
     );
     expect(result.exitCode).toBe(1);
@@ -192,10 +192,16 @@ describe("apps content-rights", () => {
     return { client: { get, patch } as unknown as AscClient, patch };
   }
 
-  it("shows the current and new declaration without --yes", async () => {
+  it("shows the current and new declaration with --dry-run", async () => {
     const { client, patch } = appClient();
     const result = await run(
-      ["apps", "content-rights", "123", "--no-third-party-content"],
+      [
+        "apps",
+        "content-rights",
+        "123",
+        "--no-third-party-content",
+        "--dry-run",
+      ],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -207,10 +213,10 @@ describe("apps content-rights", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("sets the declaration with --yes", async () => {
+  it("sets the declaration", async () => {
     const { client, patch } = appClient();
     const result = await run(
-      ["apps", "content-rights", "123", "--uses-third-party-content", "--yes"],
+      ["apps", "content-rights", "123", "--uses-third-party-content"],
       client,
     );
     expect(result.exitCode).toBe(0);
@@ -225,7 +231,10 @@ describe("apps content-rights", () => {
 
   it("needs one of the two flags", async () => {
     const { client } = appClient();
-    const result = await run(["apps", "content-rights", "123"], client);
+    const result = await run(
+      ["apps", "content-rights", "123", "--dry-run"],
+      client,
+    );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
       "--uses-third-party-content or --no-third-party-content",

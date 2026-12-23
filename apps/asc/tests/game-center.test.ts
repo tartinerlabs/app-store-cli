@@ -286,7 +286,7 @@ describe("game-center", () => {
 
     it("should print the leaderboard without writing", async () => {
       const { client, provider } = routed(reads);
-      const result = await run(args, provider);
+      const result = await run([...args, "--dry-run"], provider);
       expect(result.exitCode).toBe(0);
       expect(JSON.parse(result.stdout)).toEqual({
         dryRun: true,
@@ -308,13 +308,18 @@ describe("game-center", () => {
     });
 
     it("should refuse a vendor identifier already in use", async () => {
-      const { provider } = routed(reads);
+      const { client, provider } = routed(reads);
       const taken = [...args];
       taken[taken.indexOf("fastest_lap")] = "high_score";
-      const result = await run(taken, provider);
-      expect(result.exitCode).toBe(1);
-      expect(result.stderr).toContain("[invalid_input]");
-      expect(result.stderr).toContain("LB1 already has the vendor identifier");
+      for (const flags of [[], ["--dry-run"]]) {
+        const result = await run([...taken, ...flags], provider);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("[invalid_input]");
+        expect(result.stderr).toContain(
+          "LB1 already has the vendor identifier",
+        );
+      }
+      expect(client.post).not.toHaveBeenCalled();
     });
 
     it("should create it with an inline version, then its localization", async () => {
@@ -334,7 +339,7 @@ describe("game-center", () => {
         },
         { post: post as AscClient["post"] },
       );
-      const result = await run([...args, "--yes"], provider);
+      const result = await run(args, provider);
       expect(result.exitCode).toBe(0);
       expect(client.post).toHaveBeenNthCalledWith(
         1,
@@ -383,7 +388,7 @@ describe("game-center", () => {
 
     it("should refuse an app without Game Center", async () => {
       const { provider } = routed({});
-      const result = await run(args, provider);
+      const result = await run([...args, "--dry-run"], provider);
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain("[not_found]");
     });
@@ -391,7 +396,7 @@ describe("game-center", () => {
     it("should need --name with --locale", async () => {
       const { provider } = routed(reads);
       const result = await run(
-        [...args.slice(0, -2), "--description", "Laps"],
+        [...args.slice(0, -2), "--description", "Laps", "--dry-run"],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -435,7 +440,7 @@ describe("game-center", () => {
         "--name",
         "Best Score",
       ];
-      const dry = await run(args, provider);
+      const dry = await run([...args, "--dry-run"], provider);
       expect(dry.exitCode).toBe(0);
       expect(JSON.parse(dry.stdout).localization).toEqual({
         locale: "en-US",
@@ -447,7 +452,7 @@ describe("game-center", () => {
       expect(client.post).not.toHaveBeenCalled();
       vi.mocked(console.log).mockClear();
 
-      const result = await run([...args, "--yes"], provider);
+      const result = await run(args, provider);
       expect(result.exitCode).toBe(0);
       expect(client.post).toHaveBeenCalledWith(
         "/v2/gameCenterLeaderboardVersions",
@@ -490,7 +495,6 @@ describe("game-center", () => {
           "DESC",
           "--archived",
           "true",
-          "--yes",
         ],
         provider,
       );
@@ -526,6 +530,7 @@ describe("game-center", () => {
             "LB1",
             "--recurrence-start",
             start,
+            "--dry-run",
           ],
           provider,
         ).then(({ stdout }) => JSON.parse(stdout));
@@ -559,6 +564,7 @@ describe("game-center", () => {
           "en-US",
           "--name",
           "X",
+          "--dry-run",
         ],
         provider,
       );
@@ -570,7 +576,7 @@ describe("game-center", () => {
     it("should need something to change", async () => {
       const { provider } = routed({});
       const result = await run(
-        ["game-center", "leaderboards", "set", "LB1"],
+        ["game-center", "leaderboards", "set", "LB1", "--dry-run"],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -641,7 +647,7 @@ describe("game-center", () => {
         "--file",
         join(dir, "hs.png"),
       ];
-      const dry = await run(args, provider);
+      const dry = await run([...args, "--dry-run"], provider);
       expect(dry.exitCode).toBe(0);
       expect(JSON.parse(dry.stdout)).toMatchObject({
         dryRun: true,
@@ -652,7 +658,7 @@ describe("game-center", () => {
       expect(client.delete).not.toHaveBeenCalled();
       vi.mocked(console.log).mockClear();
 
-      const result = await run([...args, "--yes"], provider);
+      const result = await run(args, provider);
       expect(result.exitCode).toBe(0);
       expect(client.delete).toHaveBeenCalledWith(
         "/v2/gameCenterLeaderboardImages/OLD",
@@ -700,6 +706,7 @@ describe("game-center", () => {
           "en-US",
           "--file",
           join(dir, "notes.txt"),
+          "--dry-run",
         ],
         provider,
       );
@@ -719,6 +726,7 @@ describe("game-center", () => {
           "fr-FR",
           "--file",
           join(dir, "hs.png"),
+          "--dry-run",
         ],
         provider,
       );
@@ -737,7 +745,7 @@ describe("game-center", () => {
       },
     );
     const result = await run(
-      ["game-center", "leaderboards", "delete", "LB1", "--yes"],
+      ["game-center", "leaderboards", "delete", "LB1"],
       provider,
     );
     expect(result.exitCode).toBe(1);
@@ -766,7 +774,6 @@ describe("game-center", () => {
         "LB1",
         "--locale",
         "fr-FR",
-        "--yes",
       ],
       provider,
     );
@@ -800,7 +807,6 @@ describe("game-center", () => {
         "SET1",
         "--leaderboards",
         "LB1,LB2",
-        "--yes",
       ],
       provider,
     );
@@ -831,10 +837,13 @@ describe("game-center", () => {
 
     it("should need points from 1 to 100", async () => {
       const { provider } = routed({});
-      const missing = await run(base, provider);
+      const missing = await run([...base, "--dry-run"], provider);
       expect(missing.exitCode).toBe(1);
       expect(missing.stderr).toContain("Give --points, 1 to 100.");
-      const high = await run([...base, "--points", "101"], provider);
+      const high = await run(
+        [...base, "--points", "101", "--dry-run"],
+        provider,
+      );
       expect(high.exitCode).toBe(1);
       expect(high.stderr).toContain("Must be 1 to 100 points.");
     });
@@ -842,7 +851,16 @@ describe("game-center", () => {
     it("should need both descriptions to add a locale", async () => {
       const { provider } = routed({});
       const result = await run(
-        [...base, "--points", "10", "--locale", "en-US", "--name", "Winner"],
+        [
+          ...base,
+          "--points",
+          "10",
+          "--locale",
+          "en-US",
+          "--name",
+          "Winner",
+          "--dry-run",
+        ],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -861,7 +879,7 @@ describe("game-center", () => {
         },
       });
       const result = await run(
-        [...base, "--points", "10", "--repeatable", "true"],
+        [...base, "--points", "10", "--repeatable", "true", "--dry-run"],
         provider,
       );
       expect(result.exitCode).toBe(0);

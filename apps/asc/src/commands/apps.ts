@@ -58,12 +58,12 @@ export const contentRightsInput = z.object({
   declaration: z.enum(CONTENT_RIGHTS, {
     error: "Give --uses-third-party-content or --no-third-party-content.",
   }),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Sets whether the app shows, accesses or includes third-party content.
- * Without `yes`, shows the current and new declaration.
+ * With `dryRun`, shows the current and new declaration.
  */
 export async function setContentRights(
   client: AscClient,
@@ -78,7 +78,7 @@ export async function setContentRights(
   });
   const current = data.attributes?.contentRightsDeclaration ?? null;
   const changes = current !== input.declaration;
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "content-rights",

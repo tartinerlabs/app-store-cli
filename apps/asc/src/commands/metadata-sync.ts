@@ -414,7 +414,7 @@ export const pushInput = z.object({
   syncScreenshots: z.boolean().default(false),
   ignoreLint: z.boolean().default(false),
   ...lintOptions,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 interface FieldChange {
@@ -458,7 +458,7 @@ const mediaKey = (type: string | undefined, group: string | undefined) =>
  * only the differences: fields, copyright, new locales and files not yet
  * placed. With `syncScreenshots`, also removes placements the folder does
  * not have and reorders to the folder's order. The lint runs first and stops
- * the push on errors unless `ignoreLint`. Without `yes`, prints the plan.
+ * the push on errors unless `ignoreLint`. With `dryRun`, prints the plan.
  */
 export async function pushMetadata(
   client: AscClient,
@@ -709,7 +709,7 @@ export async function pushMetadata(
   const shownSkipped = skipped.filter(
     (path) => !path.endsWith(`/${METADATA_FILE}`),
   );
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "metadata-push",

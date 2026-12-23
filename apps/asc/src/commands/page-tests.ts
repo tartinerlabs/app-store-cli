@@ -259,12 +259,12 @@ export const createPageTestInput = z.object({
   locales: z
     .array(localeSchema)
     .min(1, "Give at least one --locale for the treatments' screenshots."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Creates a test with its treatments and, on each treatment, a localization
- * per locale for screenshots and previews. Without `yes`, shows the test and
+ * per locale for screenshots and previews. With `dryRun`, shows the test and
  * how many of the app's tests have not ended.
  */
 export async function createPageTest(
@@ -278,7 +278,7 @@ export async function createPageTest(
     treatments: input.treatments,
     locales: input.locales,
   };
-  if (!input.yes) {
+  if (input.dryRun) {
     const open = await client.get<AscDocument<TestAttributes>>(
       `/v1/apps/${input.appId}/appStoreVersionExperimentsV2`,
       {
@@ -380,12 +380,12 @@ export const uploadPageTestInput = z.object({
     .string({ error: "Give the folder to upload with --dir." })
     .trim()
     .min(1, "Give the folder to upload with --dir."),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Uploads a folder of screenshots and app previews to a treatment, the same
- * way `screenshots upload` does for an App Store version. Without `yes`,
+ * way `screenshots upload` does for an App Store version. With `dryRun`,
  * shows where each file would go.
  */
 export async function uploadPageTestScreenshots(
@@ -422,7 +422,7 @@ export async function uploadPageTestScreenshots(
     })),
   } as const;
   const { files, skipped } = await planUpload(client, input.dir, target);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "upload",
@@ -451,13 +451,13 @@ function editable(test: Test, what: string) {
 
 export const pageTestWriteInput = z.object({
   testId: testIdSchema,
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
  * Submits a test for App Review on its own, on the test's platform: it goes
  * into a new review submission, or one being prepared that holds nothing
- * else. Without `yes`, shows the test and the submission it would use.
+ * else. With `dryRun`, shows the test and the submission it would use.
  */
 export async function submitPageTest(
   client: AscClient,
@@ -480,7 +480,7 @@ export async function submitPageTest(
     id: input.testId,
   } as const;
   const draft = await reviewDraft(client, appId, test.platform, item);
-  if (!input.yes) {
+  if (input.dryRun) {
     return {
       dryRun: true,
       action: "submit",
@@ -513,7 +513,7 @@ async function setStarted(client: AscClient, testId: string, started: boolean) {
 
 /**
  * Starts a test that App Review accepted, or one that needs no review.
- * Without `yes`, shows the test.
+ * With `dryRun`, shows the test.
  *
  * Assumption: Apple's docs do not say which states can start; this allows
  * ACCEPTED and APPROVED, and PREPARE_FOR_SUBMISSION when `reviewRequired` is
@@ -537,7 +537,7 @@ export async function startPageTest(
         : `Product page test ${test.name} is ${test.state}, so it cannot start. Submit it for review with page-tests submit and start it once it is approved.`,
     );
   }
-  if (!input.yes) return { dryRun: true, action: "start", test };
+  if (input.dryRun) return { dryRun: true, action: "start", test };
   return {
     dryRun: false,
     action: "start",
@@ -547,7 +547,7 @@ export async function startPageTest(
 }
 
 /**
- * Stops a running test. Without `yes`, shows the test.
+ * Stops a running test. With `dryRun`, shows the test.
  *
  * Assumption: Apple documents only the `started` attribute; setting it to
  * false is taken to stop the test, as App Store Connect's Stop Test does.
@@ -564,7 +564,7 @@ export async function stopPageTest(
         : `Product page test ${test.name} is already ${test.state}.`,
     );
   }
-  if (!input.yes) return { dryRun: true, action: "stop", test };
+  if (input.dryRun) return { dryRun: true, action: "stop", test };
   return {
     dryRun: false,
     action: "stop",

@@ -46,7 +46,7 @@ export const runStep: StepRunner = (command, args, cwd) =>
     );
   });
 
-export const updateInput = z.object({ yes: z.boolean().optional() });
+export const updateInput = z.object({ dryRun: z.boolean().optional() });
 
 /** Pulls the checkout (fast-forward only), installs dependencies and builds. */
 export async function updateCheckout(
@@ -60,7 +60,7 @@ export async function updateCheckout(
     );
   }
   const steps = STEPS.map(([command, args]) => [command, ...args].join(" "));
-  if (!input.yes) return { dryRun: true, checkout, steps };
+  if (input.dryRun) return { dryRun: true, checkout, steps };
   for (const [command, args] of STEPS) {
     await run(command, args, checkout);
   }

@@ -77,7 +77,7 @@ describe("webhooks create", () => {
       post: vi.fn(async () => ({ data: webhook })) as AscClient["post"],
     });
     const dry = await runCli(
-      [...args, "--secret-env", "ASC_WEBHOOK_SECRET"],
+      [...args, "--secret-env", "ASC_WEBHOOK_SECRET", "--dry-run"],
       asc,
     );
     expect(JSON.parse(dry.stdout)).toMatchObject({
@@ -90,7 +90,7 @@ describe("webhooks create", () => {
     expect(asc.post).not.toHaveBeenCalled();
 
     const done = await runCli(
-      [...args, "--secret-env", "ASC_WEBHOOK_SECRET", "--yes"],
+      [...args, "--secret-env", "ASC_WEBHOOK_SECRET"],
       asc,
     );
     expect(done.exitCode).toBe(0);
@@ -112,16 +112,16 @@ describe("webhooks create", () => {
     ).not.toContain(SECRET);
   });
 
-  it("should generate a secret into a new file only with --yes", async () => {
+  it("should generate a secret into a new file only without --dry-run", async () => {
     const dir = await workdir();
     const out = join(dir, "secret.txt");
     const asc = mockClient({
       post: vi.fn(async () => ({ data: webhook })) as AscClient["post"],
     });
-    await runCli([...args, "--secret-out", out], asc);
+    await runCli([...args, "--secret-out", out, "--dry-run"], asc);
     expect(await exists(out)).toBe(false);
 
-    const done = await runCli([...args, "--secret-out", out, "--yes"], asc);
+    const done = await runCli([...args, "--secret-out", out], asc);
     expect(done.exitCode).toBe(0);
     const secret = (await readFile(out, "utf8")).trim();
     expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -143,7 +143,7 @@ describe("webhooks create", () => {
         });
       }) as AscClient["post"],
     });
-    const result = await runCli([...args, "--secret-out", out, "--yes"], asc);
+    const result = await runCli([...args, "--secret-out", out], asc);
     expect(result.exitCode).toBe(1);
     expect(await exists(out)).toBe(false);
   });
@@ -152,10 +152,7 @@ describe("webhooks create", () => {
     const dir = await workdir();
     const out = join(dir, "taken.txt");
     await writeFile(out, "keep");
-    const taken = await runCli(
-      [...args, "--secret-out", out, "--yes"],
-      mockClient(),
-    );
+    const taken = await runCli([...args, "--secret-out", out], mockClient());
     expect(taken.stderr).toContain("already exists");
     expect(await readFile(out, "utf8")).toBe("keep");
 
@@ -173,12 +170,13 @@ describe("webhooks create", () => {
         "BUILD_UPLOAD_STATE_UPDATED",
         "--secret-env",
         "ASC_WEBHOOK_SECRET",
+        "--dry-run",
       ],
       mockClient(),
     );
     expect(http.stderr).toContain("Must be an https URL.");
 
-    const missing = await runCli(args, mockClient());
+    const missing = await runCli([...args, "--dry-run"], mockClient());
     expect(missing.stderr).toContain("--secret-env");
 
     const event = await runCli(
@@ -194,6 +192,7 @@ describe("webhooks create", () => {
         "NOPE",
         "--secret-env",
         "ASC_WEBHOOK_SECRET",
+        "--dry-run",
       ],
       mockClient(),
     );
@@ -203,7 +202,7 @@ describe("webhooks create", () => {
   it("should refuse a short or unset secret variable without naming its value", async () => {
     vi.stubEnv("SHORT_SECRET", "abc123");
     const result = await runCli(
-      [...args, "--secret-env", "SHORT_SECRET"],
+      [...args, "--secret-env", "SHORT_SECRET", "--dry-run"],
       mockClient(),
     );
     expect(result.stderr).toContain(
@@ -214,7 +213,7 @@ describe("webhooks create", () => {
 });
 
 describe("webhooks set", () => {
-  it("should show the change without --yes and patch with --yes", async () => {
+  it("should show the change with --dry-run and patch without it", async () => {
     vi.stubEnv("NEW_SECRET", SECRET);
     const asc = mockClient({
       get: vi.fn(
@@ -223,7 +222,15 @@ describe("webhooks set", () => {
       patch: vi.fn(async () => ({ data: webhook })) as AscClient["patch"],
     });
     const dry = await runCli(
-      ["webhooks", "set", "WH1", "--disable", "--secret-env", "NEW_SECRET"],
+      [
+        "webhooks",
+        "set",
+        "WH1",
+        "--disable",
+        "--secret-env",
+        "NEW_SECRET",
+        "--dry-run",
+      ],
       asc,
     );
     expect(JSON.parse(dry.stdout)).toMatchObject({
@@ -243,7 +250,6 @@ describe("webhooks set", () => {
         "BUILD_UPLOAD_STATE_UPDATED,APP_STORE_VERSION_APP_VERSION_STATE_UPDATED",
         "--secret-env",
         "NEW_SECRET",
-        "--yes",
       ],
       asc,
     );
@@ -265,7 +271,10 @@ describe("webhooks set", () => {
   });
 
   it("should refuse nothing to change and both --enable and --disable", async () => {
-    const none = await runCli(["webhooks", "set", "WH1"], mockClient());
+    const none = await runCli(
+      ["webhooks", "set", "WH1", "--dry-run"],
+      mockClient(),
+    );
     expect(none.stderr).toContain("Give what to change");
     const both = await runCli(
       ["webhooks", "set", "WH1", "--enable", "--disable"],
@@ -276,7 +285,7 @@ describe("webhooks set", () => {
 });
 
 describe("webhooks delete and ping", () => {
-  it("should delete and ping only with --yes", async () => {
+  it("should delete and ping only without --dry-run", async () => {
     const asc = mockClient({
       get: vi.fn(
         appleIncludes(async () => ({ data: webhook })),
@@ -286,15 +295,15 @@ describe("webhooks delete and ping", () => {
         data: { type: "webhookPings", id: "P1" },
       })) as AscClient["post"],
     });
-    await runCli(["webhooks", "delete", "WH1"], asc);
-    await runCli(["webhooks", "ping", "WH1"], asc);
+    await runCli(["webhooks", "delete", "WH1", "--dry-run"], asc);
+    await runCli(["webhooks", "ping", "WH1", "--dry-run"], asc);
     expect(asc.delete).not.toHaveBeenCalled();
     expect(asc.post).not.toHaveBeenCalled();
 
-    await runCli(["webhooks", "delete", "WH1", "--yes"], asc);
+    await runCli(["webhooks", "delete", "WH1"], asc);
     expect(asc.delete).toHaveBeenCalledWith("/v1/webhooks/WH1");
     vi.mocked(console.log).mockClear();
-    const ping = await runCli(["webhooks", "ping", "WH1", "--yes"], asc);
+    const ping = await runCli(["webhooks", "ping", "WH1"], asc);
     expect(asc.post).toHaveBeenCalledWith("/v1/webhookPings", {
       data: {
         type: "webhookPings",
@@ -370,17 +379,20 @@ describe("webhooks deliveries", () => {
     expect(delivery).not.toHaveProperty("payload");
   });
 
-  it("should redeliver only with --yes", async () => {
+  it("should redeliver only without --dry-run", async () => {
     const asc = mockClient({
       post: vi.fn(async () => ({
         data: { type: "webhookDeliveries", id: "D2" },
       })) as AscClient["post"],
     });
-    await runCli(["webhooks", "deliveries", "redeliver", "D1"], asc);
+    await runCli(
+      ["webhooks", "deliveries", "redeliver", "D1", "--dry-run"],
+      asc,
+    );
     expect(asc.post).not.toHaveBeenCalled();
     vi.mocked(console.log).mockClear();
     const done = await runCli(
-      ["webhooks", "deliveries", "redeliver", "D1", "--yes"],
+      ["webhooks", "deliveries", "redeliver", "D1"],
       asc,
     );
     expect(asc.post).toHaveBeenCalledWith("/v1/webhookDeliveries", {

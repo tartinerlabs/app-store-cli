@@ -597,7 +597,7 @@ interface CreateRequest {
   relationships?: Record<string, unknown>;
   locale?: string;
   text: Text;
-  yes: boolean;
+  dryRun: boolean;
 }
 
 /**
@@ -612,16 +612,16 @@ async function createItem(
 ) {
   const owner = await requireOwner(client, request.appId);
   const text = given(kind, request.text);
-  if (!request.yes) {
-    const existing = await listItems(client, owner, kind);
-    const duplicate = existing.items.find(
-      (item) => item.vendorIdentifier === request.attributes.vendorIdentifier,
+  const existing = await listItems(client, owner, kind);
+  const duplicate = existing.items.find(
+    (item) => item.vendorIdentifier === request.attributes.vendorIdentifier,
+  );
+  if (duplicate) {
+    throw new InvalidInputError(
+      `Game Center ${kind.label} ${duplicate.id} already has the vendor identifier ${String(request.attributes.vendorIdentifier)}.`,
     );
-    if (duplicate) {
-      throw new InvalidInputError(
-        `Game Center ${kind.label} ${duplicate.id} already has the vendor identifier ${String(request.attributes.vendorIdentifier)}.`,
-      );
-    }
+  }
+  if (request.dryRun) {
     return {
       dryRun: true,
       action: "create",
@@ -686,7 +686,7 @@ interface SetRequest {
   attributes: Attributes;
   locale?: string;
   text: Text;
-  yes: boolean;
+  dryRun: boolean;
 }
 
 /**
@@ -741,7 +741,7 @@ async function setItem(
     : {};
   const changes =
     Object.keys(attributes).length > 0 || Object.keys(textChanges).length > 0;
-  if (!request.yes) {
+  if (request.dryRun) {
     return {
       dryRun: true,
       action: "set",
@@ -815,16 +815,16 @@ function flag(field: string) {
 }
 
 /**
- * Deletes a leaderboard, set or achievement. Without `yes`, shows it with
+ * Deletes a leaderboard, set or achievement. With `dryRun`, shows it with
  * its newest version.
  */
 export function deleteItem(kind: GameCenterKind) {
   return async (
     client: AscClient,
-    input: z.output<typeof itemInput> & { yes: boolean },
+    input: z.output<typeof itemInput> & { dryRun: boolean },
   ) => {
     const item = await readItem(client, kind, input.id);
-    if (!input.yes) {
+    if (input.dryRun) {
       const [latest] = await listVersions(client, kind, input.id);
       return {
         dryRun: true,
@@ -855,7 +855,7 @@ export function deleteItem(kind: GameCenterKind) {
 }
 
 export const itemWriteInput = itemInput.extend({
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 export const deleteLocaleInput = itemWriteInput.extend({
@@ -889,7 +889,7 @@ export function deleteLocale(kind: GameCenterKind) {
         `Game Center ${kind.label} ${item.referenceName} has no ${input.locale} localization; ${kind.command} show ${input.id} lists them.`,
       );
     }
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "delete-locale",
@@ -936,7 +936,7 @@ export const uploadImageInput = deleteLocaleInput.extend({
 /**
  * Uploads one locale's image, replacing the one it has: the file is
  * reserved, sent in the parts Apple's reservation lists and committed.
- * Without `yes`, shows the file and the image it replaces.
+ * With `dryRun`, shows the file and the image it replaces.
  */
 export function uploadImage(kind: GameCenterKind) {
   return async (
@@ -976,7 +976,7 @@ export function uploadImage(kind: GameCenterKind) {
       width: size.width,
       height: size.height,
     };
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action: "upload-image",
@@ -1200,7 +1200,7 @@ export const createLeaderboardInput = z
     visibility: z.enum(VISIBILITIES).optional(),
     ...recurrence,
     ...leaderboardText,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .superRefine(localeRefinement(LEADERBOARD))
   .superRefine((input, context) => {
@@ -1225,7 +1225,7 @@ export async function createLeaderboard(
     }),
     locale: input.locale,
     text: textOf(LEADERBOARD, input),
-    yes: input.yes,
+    dryRun: input.dryRun,
   });
 }
 
@@ -1242,7 +1242,7 @@ export const setLeaderboardInput = z
     archived: booleanText,
     ...recurrence,
     ...leaderboardText,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .superRefine(localeRefinement(LEADERBOARD))
   .superRefine(nothingToSet);
@@ -1257,7 +1257,7 @@ export async function setLeaderboard(
     attributes: { ...leaderboardAttributes(input), archived: input.archived },
     locale: input.locale,
     text: textOf(LEADERBOARD, input),
-    yes: input.yes,
+    dryRun: input.dryRun,
   });
 }
 
@@ -1266,7 +1266,7 @@ function nothingToSet(
   context: z.RefinementCtx,
 ) {
   const given = Object.entries(input).some(
-    ([key, value]) => !["id", "yes"].includes(key) && value !== undefined,
+    ([key, value]) => !["id", "dryRun"].includes(key) && value !== undefined,
   );
   if (!given) {
     context.addIssue({
@@ -1290,7 +1290,7 @@ export const createLeaderboardSetInput = z
     leaderboards: leaderboardIds,
     locale: optionalLocale,
     name: text,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .superRefine(localeRefinement(LEADERBOARD_SET));
 
@@ -1317,7 +1317,7 @@ export async function createLeaderboardSet(
       : undefined,
     locale: input.locale,
     text: { name: input.name },
-    yes: input.yes,
+    dryRun: input.dryRun,
   });
 }
 
@@ -1327,7 +1327,7 @@ export const setLeaderboardSetInput = z
     referenceName,
     locale: optionalLocale,
     name: text,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .superRefine(localeRefinement(LEADERBOARD_SET))
   .superRefine(nothingToSet);
@@ -1342,7 +1342,7 @@ export async function setLeaderboardSet(
     attributes: { referenceName: input.referenceName },
     locale: input.locale,
     text: { name: input.name },
-    yes: input.yes,
+    dryRun: input.dryRun,
   });
 }
 
@@ -1354,7 +1354,7 @@ export const membersInput = itemWriteInput.extend({
 });
 
 /**
- * Adds leaderboards to a set, or removes them. Without `yes`, shows the set's
+ * Adds leaderboards to a set, or removes them. With `dryRun`, shows the set's
  * leaderboards and which would change.
  */
 export function changeMembers(action: "add" | "remove") {
@@ -1365,7 +1365,7 @@ export function changeMembers(action: "add" | "remove") {
     const ids = [...new Set(input.leaderboards ?? [])].filter((id) =>
       action === "add" ? !present.has(id) : present.has(id),
     );
-    if (!input.yes) {
+    if (input.dryRun) {
       return {
         dryRun: true,
         action,
@@ -1413,7 +1413,7 @@ export const createAchievementInput = z
     showBeforeEarned: booleanText.default(true),
     repeatable: booleanText.default(false),
     ...achievementText,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .superRefine(localeRefinement(ACHIEVEMENT))
   .superRefine((input, context) => {
@@ -1443,7 +1443,7 @@ export async function createAchievement(
     },
     locale: input.locale,
     text: textOf(ACHIEVEMENT, input),
-    yes: input.yes,
+    dryRun: input.dryRun,
   });
 }
 
@@ -1456,7 +1456,7 @@ export const setAchievementInput = z
     repeatable: booleanText,
     archived: booleanText,
     ...achievementText,
-    yes: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
   })
   .superRefine(localeRefinement(ACHIEVEMENT))
   .superRefine(nothingToSet);
@@ -1477,6 +1477,6 @@ export async function setAchievement(
     },
     locale: input.locale,
     text: textOf(ACHIEVEMENT, input),
-    yes: input.yes,
+    dryRun: input.dryRun,
   });
 }

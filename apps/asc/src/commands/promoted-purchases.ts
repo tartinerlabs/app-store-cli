@@ -116,7 +116,7 @@ export const setPromotedInput = z.object({
   enabled: z.boolean().optional(),
   visibleForAllUsers: z.boolean().optional(),
   only: z.boolean().default(false),
-  yes: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
 });
 
 /**
@@ -180,7 +180,7 @@ export async function setPromoted(
       product: item.product.id,
     })),
   };
-  if (!input.yes) return { dryRun: true, ...plan };
+  if (input.dryRun) return { dryRun: true, ...plan };
   const done: string[] = [];
   try {
     const created = new Map<string, string>();
