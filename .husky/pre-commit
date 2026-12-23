@@ -1,0 +1,4 @@
+gitleaks git --staged --redact --verbose
+bun fmt --staged
+bun lint --staged
+bun check
