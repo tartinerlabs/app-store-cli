@@ -237,6 +237,21 @@ describe("iap writes", () => {
         changes: { reviewNote: "New note" },
         [key]: { id: "P1", reviewNote: "New note" },
       });
+
+      // Setting the value it already has writes nothing but keeps the same fields.
+      vi.mocked(client.patch).mockClear();
+      vi.mocked(console.log).mockClear();
+      const same = await run(
+        [command, "set", "P1", "--review-note", "Old note"],
+        provider,
+      );
+      expect(client.patch).not.toHaveBeenCalled();
+      expect(same.json()).toMatchObject({
+        dryRun: false,
+        current: { id: "P1", reviewNote: "Old note" },
+        changes: {},
+        [key]: { id: "P1", reviewNote: "Old note" },
+      });
     },
   );
 
