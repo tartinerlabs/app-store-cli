@@ -1,0 +1,5 @@
+[install]
+# Pin exact versions in package.json
+exact = true
+# Only install versions published at least 1 day ago (in seconds)
+minimumReleaseAge = 86400
