@@ -6,6 +6,7 @@ import {
   scrypt,
 } from "node:crypto";
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -180,14 +181,31 @@ function git(args: string[], cwd?: string): Promise<string> {
   });
 }
 
-/** Checks a store path stays inside the store. */
-function storePath(root: string, path: string): string {
+/**
+ * Checks a store path stays inside the store: no "..", and no symbolic link,
+ * which a repository could point at the user's own files. With `mayBeLink` the
+ * path itself may be one: removing a link leaves what it points at alone.
+ */
+async function storePath(
+  root: string,
+  path: string,
+  mayBeLink = false,
+): Promise<string> {
   const absolute = resolve(root, path);
   if (
     !absolute.startsWith(root + sep) ||
     path.split("/").some((part) => part === "" || part === "." || part === "..")
   ) {
     throw new InvalidInputError(`${path} is not a valid signing store path.`);
+  }
+  const last = mayBeLink ? dirname(absolute) : absolute;
+  for (let part = last; part !== root; part = dirname(part)) {
+    const info = await lstat(part).catch(() => undefined);
+    if (info?.isSymbolicLink()) {
+      throw new InvalidInputError(
+        `${relative(root, part)} in the signing store is a symbolic link, which asc does not follow; remove it from the repository.`,
+      );
+    }
   }
   return absolute;
 }
@@ -241,18 +259,18 @@ export async function openGitStore(options: {
 
   return {
     async list(directory) {
-      return (await walk(storePath(root, directory))).sort();
+      return (await walk(await storePath(root, directory))).sort();
     },
     async read(path) {
-      return readFile(storePath(root, path));
+      return readFile(await storePath(root, path));
     },
     async write(path, data) {
-      const absolute = storePath(root, path);
+      const absolute = await storePath(root, path);
       await mkdir(dirname(absolute), { recursive: true });
       await writeFile(absolute, data);
     },
     async remove(path) {
-      await rm(storePath(root, path), { force: true });
+      await rm(await storePath(root, path, true), { force: true });
     },
     async save(message) {
       await git(["add", "--all"], root);

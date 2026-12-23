@@ -1,11 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { decryptFile, encryptFile } from "../src/asc/store.ts";
+import { decryptFile, encryptFile, openGitStore } from "../src/asc/store.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
 
 function mockClient(overrides: Partial<AscClient> = {}): AscClient {
@@ -116,6 +125,61 @@ describe("store encryption", () => {
       "passphrase is wrong",
     );
   });
+});
+
+describe("openGitStore", () => {
+  it("should refuse to follow a symbolic link out of the store", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "asc-store-outside-"));
+    await writeFile(join(outside, "keep.txt"), "mine");
+    const remote = await bareRepository();
+    const clone = await mkdtemp(join(tmpdir(), "asc-store-clone-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", clone, ...args], { stdio: "pipe" });
+    git("clone", "--quiet", remote, ".");
+    await mkdir(join(clone, "certs"));
+    await symlink(outside, join(clone, "certs", "DISTRIBUTION"));
+    await symlink(join(outside, "keep.txt"), join(clone, "certs", "OLD"));
+    git("add", "--all");
+    git(
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@localhost",
+      "commit",
+      "--quiet",
+      "--message",
+      "Add a link",
+    );
+    git("push", "--quiet", "origin", "HEAD");
+
+    const store = await openGitStore({ url: remote });
+    try {
+      const file = "certs/DISTRIBUTION/keep.txt";
+      for (const attempt of [
+        () => store.list("certs/DISTRIBUTION"),
+        () => store.read(file),
+        () => store.write(file, new Uint8Array([1])),
+        () => store.remove(file),
+        () => store.read("certs/OLD"),
+        () => store.write("certs/OLD", new Uint8Array([1])),
+      ]) {
+        await expect(attempt()).rejects.toThrow("symbolic link");
+      }
+      // A link below the directory listed is left out, not followed.
+      expect(await store.list("certs")).toEqual([]);
+      // Removing a link removes only the link.
+      await store.remove("certs/OLD");
+      await store.save("Remove a link");
+      expect(storeFiles(remote)).toEqual(["certs/DISTRIBUTION"]);
+      expect(await readdir(outside)).toEqual(["keep.txt"]);
+      expect(await readFile(join(outside, "keep.txt"), "utf8")).toBe("mine");
+    } finally {
+      await store.close();
+      for (const folder of [outside, remote, clone]) {
+        await rm(folder, { recursive: true, force: true });
+      }
+    }
+  }, 30_000);
 });
 
 const certificateResponse = {
