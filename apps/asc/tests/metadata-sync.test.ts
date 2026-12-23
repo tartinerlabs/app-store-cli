@@ -60,6 +60,8 @@ const NOW = Date.UTC(2026, 10, 27);
 const options = { fetch: noFetch as unknown as typeof fetch, now: () => NOW };
 
 interface Setup {
+  /** The app V1 belongs to. */
+  versionApp?: string;
   versionState?: string;
   appInfoState?: string;
   placements?: {
@@ -72,6 +74,7 @@ interface Setup {
 
 /** App 123 with version V1 (en-US only) and app info AI1 (en-US). */
 function listingClient({
+  versionApp = "123",
   versionState = "PREPARE_FOR_SUBMISSION",
   appInfoState = "PREPARE_FOR_SUBMISSION",
   placements = [],
@@ -105,6 +108,9 @@ function listingClient({
                 platform: "IOS",
                 appVersionState: versionState,
                 copyright: "2025 Example Ltd",
+              },
+              relationships: {
+                app: { data: { type: "apps", id: versionApp } },
               },
             },
           };
@@ -319,6 +325,49 @@ describe("metadata pull", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain("not empty");
+  });
+});
+
+describe("metadata pull and push with --version-id", () => {
+  it("take a version of the app", async () => {
+    const { client } = listingClient();
+    const result = await run(
+      [
+        "metadata",
+        "pull",
+        "123",
+        "--dir",
+        join(dir, "listing"),
+        "--version-id",
+        "V1",
+      ],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout).version.id).toBe("V1");
+  });
+
+  it("refuse another app's version before reading or writing a listing", async () => {
+    await writeListing({ "en-US": { name: "Puzzler", description: "New." } });
+    const out = join(dir, "listing");
+    for (const args of [
+      ["pull", "123", "--dir", out],
+      ["push", "123", dir, "--ignore-lint", "--yes"],
+    ]) {
+      const { client } = listingClient({ versionApp: "999" });
+      const result = await run(
+        ["metadata", ...args, "--version-id", "V1"],
+        client,
+        options,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("[invalid_input]");
+      expect(result.stderr).toContain("belongs to app 999, not app 123");
+      expect(client.patch).not.toHaveBeenCalled();
+      expect(client.post).not.toHaveBeenCalled();
+    }
+    expect(await readdir(dir)).not.toContain("listing");
   });
 });
 

@@ -169,7 +169,16 @@ async function pickVersion(
   platform: string,
   versionId?: string,
 ) {
-  if (versionId) return readVersion(client, versionId);
+  if (versionId) {
+    // The app info comes from the app, so another app's version would mix two listings.
+    const versionApp = await versionAppId(client, versionId);
+    if (versionApp !== appId) {
+      throw new InvalidInputError(
+        `Version ${versionId} belongs to app ${versionApp}, not app ${appId}.`,
+      );
+    }
+    return readVersion(client, versionId);
+  }
   const response = await client.get<
     AscDocument<{ versionString?: string; appVersionState?: string }>
   >(`/v1/apps/${appId}/appStoreVersions`, {
