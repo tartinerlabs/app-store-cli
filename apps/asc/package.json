@@ -9,7 +9,7 @@
     "asc": "dist/asc"
   },
   "scripts": {
-    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile=dist/asc ./src/index.ts"
+    "build": "bun build --compile --bytecode --format=esm --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile=dist/asc ./src/index.ts"
   },
   "dependencies": {
     "commander": "catalog:",
