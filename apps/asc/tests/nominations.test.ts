@@ -317,6 +317,49 @@ describe("nominations", () => {
     expect(JSON.parse(stdout).changed).toEqual(["description"]);
   });
 
+  it("should not count the same time in another UTC offset as a change", async () => {
+    const stored = nomination("DRAFT", "2998-12-31T16:00:00-08:00");
+    Object.assign(stored.data.attributes, {
+      publishEndDate: "2999-02-01T00:00:00Z",
+    });
+    const { client, provider } = routed({ "/v1/nominations/N1": stored });
+    const set = (...flags: string[]) =>
+      run(["nominations", "set", "N1", ...flags], provider);
+    const same = ["--publish-date", "2999-01-01T00:00:00Z"];
+    const sameEnd = ["--publish-end-date", "2999-02-01T08:00:00+08:00"];
+    expect(JSON.parse((await set(...same, ...sameEnd)).stdout).changes).toBe(
+      false,
+    );
+    vi.mocked(console.log).mockClear();
+    const kept = await set(...same, ...sameEnd, "--yes");
+    expect(JSON.parse(kept.stdout).changed).toEqual([]);
+    expect(client.patch).not.toHaveBeenCalled();
+    vi.mocked(console.log).mockClear();
+    const moved = await set(
+      "--publish-date",
+      "2999-01-01T00:00:01Z",
+      ...sameEnd,
+      "--yes",
+    );
+    expect(JSON.parse(moved.stdout).changed).toEqual(["publishStartDate"]);
+  });
+
+  it("should set a publish end date the draft does not have", async () => {
+    const { provider } = routed({ "/v1/nominations/N1": nomination() });
+    const result = await run(
+      [
+        "nominations",
+        "set",
+        "N1",
+        "--publish-end-date",
+        "2999-02-01T00:00:00Z",
+        "--yes",
+      ],
+      provider,
+    );
+    expect(JSON.parse(result.stdout).changed).toEqual(["publishEndDate"]);
+  });
+
   it("should refuse to change a submitted nomination", async () => {
     const { client, provider } = routed({
       "/v1/nominations/N1": nomination("SUBMITTED"),

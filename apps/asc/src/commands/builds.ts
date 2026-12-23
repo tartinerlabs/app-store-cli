@@ -135,9 +135,18 @@ export async function listBuilds(
   };
 }
 
+const platformSchema = z.enum(PLATFORMS).optional();
+const marketingVersionSchema = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d+){0,2}$/, "Must be a version such as 2.5.0.")
+  .optional();
+
 export const waitInput = z.object({
   appId: appIdSchema,
   buildNumber: buildNumberSchema,
+  appVersion: marketingVersionSchema,
+  platform: platformSchema,
   timeout: z.coerce.number().int().min(1).max(180).default(30),
   interval: z.coerce.number().int().min(10).max(300).default(30),
 });
@@ -156,14 +165,12 @@ const MAX_BACKOFF_MS = 600_000;
 /**
  * Polls until the newest build with this build number leaves `PROCESSING`.
  * A build not visible yet (just uploaded) counts as still processing. Versions
- * and platforms can share a build number, so `builds upload` names its own.
+ * and platforms can share a build number, so without `appVersion` and
+ * `platform` an older build with the same number can be taken for it.
  */
 export async function waitForBuild(
   client: AscClient,
-  input: z.output<typeof waitInput> & {
-    marketingVersion?: string;
-    platform?: string;
-  },
+  input: z.output<typeof waitInput>,
   { sleep, now, progress }: WaitDependencies,
 ): Promise<Build> {
   const deadline = now() + input.timeout * 60_000;
@@ -176,7 +183,7 @@ export async function waitForBuild(
     try {
       const response = await client.get<BuildsDocument>("/v1/builds", {
         ...buildsQuery(input.appId, input.buildNumber),
-        "filter[preReleaseVersion.version]": input.marketingVersion,
+        "filter[preReleaseVersion.version]": input.appVersion,
         "filter[preReleaseVersion.platform]": input.platform,
         limit: 1,
       });
@@ -203,7 +210,7 @@ export async function waitForBuild(
       const minutes = `${input.timeout} minute${input.timeout === 1 ? "" : "s"}`;
       throw new WaitTimeoutError(
         lastSeen === "not visible yet"
-          ? `Build ${input.buildNumber} did not appear within ${minutes}; check the build number with the builds command, or run this again if the upload is recent.`
+          ? `Build ${input.buildNumber} did not appear within ${minutes}; check its number, version and platform with the builds command, or run this again if the upload is recent.`
           : `Build ${input.buildNumber} was still ${lastSeen === "PROCESSING" ? "processing" : lastSeen} after ${minutes}; run the command again to keep waiting.`,
       );
     }
@@ -314,13 +321,6 @@ export async function expireBuild(
     changed: changes,
   };
 }
-
-const platformSchema = z.enum(PLATFORMS).optional();
-const marketingVersionSchema = z
-  .string()
-  .trim()
-  .regex(/^\d+(\.\d+){0,2}$/, "Must be a version such as 2.5.0.")
-  .optional();
 
 /** Every page of an app's builds matching the query, newest upload first. */
 async function allBuilds(client: AscClient, query: AscQuery) {

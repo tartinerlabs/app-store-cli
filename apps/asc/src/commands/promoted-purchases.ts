@@ -1,11 +1,7 @@
 import * as z from "zod";
 import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
 import { appIdSchema, idSchema } from "../schemas/common.ts";
-import {
-  AscApiError,
-  NotFoundError,
-  UploadIncompleteError,
-} from "../utils/errors.ts";
+import { NotFoundError, UploadIncompleteError } from "../utils/errors.ts";
 import { allPages } from "./pricing.ts";
 
 /**
@@ -83,25 +79,32 @@ export async function listPromoted(
   };
 }
 
-/** Whether an id is an in-app purchase's or a subscription's. */
-async function productKind(
-  client: AscClient,
-  id: string,
-): Promise<ProductKind> {
-  for (const [kind, path] of [
-    ["inAppPurchase", `/v2/inAppPurchases/${id}`],
-    ["subscription", `/v1/subscriptions/${id}`],
-  ] as const) {
-    try {
-      await client.get(path);
-      return kind;
-    } catch (error) {
-      if (!(error instanceof AscApiError && error.status === 404)) throw error;
-    }
-  }
-  throw new NotFoundError(
-    `${id} is neither an in-app purchase nor a subscription; the iap and subscriptions commands list their ids.`,
+/**
+ * An app's products by id: its in-app purchases and the subscriptions in its
+ * groups. Neither resource names its app, so the app's own lists are read.
+ */
+async function appProducts(client: AscClient, appId: string) {
+  const kinds = new Map<string, ProductKind>();
+  const purchases = await allPages(
+    client,
+    `/v1/apps/${appId}/inAppPurchasesV2`,
+    { "fields[inAppPurchases]": "productId", limit: 200 },
   );
+  for (const { id } of purchases.data) kinds.set(id, "inAppPurchase");
+  const groups = await allPages(
+    client,
+    `/v1/apps/${appId}/subscriptionGroups`,
+    { "fields[subscriptionGroups]": "referenceName", limit: 200 },
+  );
+  for (const group of groups.data) {
+    const subscriptions = await allPages(
+      client,
+      `/v1/subscriptionGroups/${group.id}/subscriptions`,
+      { "fields[subscriptions]": "productId", limit: 200 },
+    );
+    for (const { id } of subscriptions.data) kinds.set(id, "subscription");
+  }
+  return kinds;
 }
 
 export const setPromotedInput = z.object({
@@ -129,12 +132,18 @@ export async function setPromoted(
   const current = await readPromoted(client, input.appId);
   const products = [...new Set(input.products)];
   const byProduct = new Map(current.map((item) => [item.product.id, item]));
-  const adding: { id: string; kind: ProductKind }[] = [];
-  for (const id of products) {
-    if (!byProduct.has(id)) {
-      adding.push({ id, kind: await productKind(client, id) });
+  const fresh = products.filter((id) => !byProduct.has(id));
+  const kinds =
+    fresh.length > 0 ? await appProducts(client, input.appId) : undefined;
+  const adding = fresh.map((id) => {
+    const kind = kinds?.get(id);
+    if (!kind) {
+      throw new NotFoundError(
+        `${id} is not an in-app purchase or subscription of app ${input.appId}; the iap and subscriptions commands list their ids.`,
+      );
     }
-  }
+    return { id, kind };
+  });
   const updating = products.flatMap((id) => {
     const item = byProduct.get(id);
     if (!item) return [];

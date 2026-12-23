@@ -701,9 +701,13 @@ async function setItem(
 ) {
   const item = await readItem(client, kind, request.id);
   const attributes = Object.fromEntries(
-    Object.entries(request.attributes).filter(
-      ([field, value]) => value !== undefined && item[field] !== value,
-    ),
+    Object.entries(request.attributes).filter(([field, value]) => {
+      if (value === undefined) return false;
+      // The same instant can be written with another UTC offset.
+      return field === "recurrenceStartDate"
+        ? Date.parse(String(item[field])) !== Date.parse(String(value))
+        : item[field] !== value;
+    }),
   );
   const text = given(kind, request.text);
   let localized: {

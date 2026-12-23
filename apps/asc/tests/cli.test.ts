@@ -655,6 +655,31 @@ describe("builds wait", () => {
     expect(result.stderr).toContain("Build 42: PROCESSING");
   });
 
+  it("should wait for the version and platform given, not another build with the same number", async () => {
+    const { client, provider } = sequence(page());
+    let polls = 0;
+    vi.mocked(client.get).mockImplementation((async (
+      _path: string,
+      query: Record<string, unknown> = {},
+    ) => {
+      const wanted =
+        query["filter[preReleaseVersion.version]"] === "2.0" &&
+        query["filter[preReleaseVersion.platform]"] === "MAC_OS";
+      // Without both filters, Apple answers with the older build.
+      if (!wanted) return page("VALID");
+      polls += 1;
+      return polls === 1 ? page() : page("INVALID");
+    }) as AscClient["get"]);
+    const result = await run(
+      [...args, "--app-version", "2.0", "--platform", "MAC_OS"],
+      provider,
+      clock().options,
+    );
+    expect(polls).toBe(2);
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout).processingState).toBe("INVALID");
+  });
+
   it("should print the build and exit 1 when processing fails", async () => {
     const { provider } = sequence(page("INVALID"));
     const result = await run(args, provider, clock().options);
@@ -1621,14 +1646,17 @@ function testflightClient({
   members = {},
   appTesters = {},
   buildInGroup = false,
+  buildApp = "123",
   notes,
 }: {
   members?: Record<string, string>;
   appTesters?: Record<string, string>;
   buildInGroup?: boolean;
+  /** The app B1 belongs to; the group's is 123. */
+  buildApp?: string;
   notes?: { id: string; whatsNew: string | null };
 } = {}) {
-  const get = vi.fn((path: string, query: Record<string, unknown> = {}) => {
+  const get = appleIncludes((path: string, query: AscQuery = {}) => {
     if (path === "/v1/betaGroups/G1") {
       return Promise.resolve({
         data: {
@@ -1645,7 +1673,12 @@ function testflightClient({
     }
     if (path === "/v1/builds/B1") {
       return Promise.resolve({
-        data: { type: "builds", id: "B1", attributes: { version: "42" } },
+        data: {
+          type: "builds",
+          id: "B1",
+          attributes: { version: "42" },
+          relationships: { app: { data: { type: "apps", id: buildApp } } },
+        },
       });
     }
     if (path === "/v1/betaTesters") {
@@ -1679,7 +1712,7 @@ function testflightClient({
   });
   const client: AscClient = {
     ...noWrites(),
-    get: get as AscClient["get"],
+    get: vi.fn(get) as AscClient["get"],
     post: vi.fn((path: string) =>
       Promise.resolve(
         path === "/v1/betaTesters"
@@ -1918,6 +1951,13 @@ describe("testflight groups add-build", () => {
       provider,
     );
     expect(result.exitCode).toBe(0);
+    expect(client.get).toHaveBeenCalledWith(
+      "/v1/builds/B1",
+      expect.objectContaining({
+        include: "app",
+        "fields[builds]": expect.arrayContaining(["app"]),
+      }),
+    );
     expect(client.post).toHaveBeenCalledWith(
       "/v1/betaGroups/G1/relationships/builds",
       { data: [{ type: "builds", id: "B1" }] },
@@ -1929,6 +1969,21 @@ describe("testflight groups add-build", () => {
       buildId: "B1",
       changed: true,
     });
+  });
+
+  it("should refuse a build of another app, dry run included", async () => {
+    for (const flags of [[], ["--yes"]]) {
+      const { client, provider } = testflightClient({ buildApp: "999" });
+      const result = await run(
+        ["testflight", "groups", "add-build", "G1", "B1", ...flags],
+        provider,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("[invalid_input]");
+      expect(result.stderr).toContain("belongs to app 999, not app 123");
+      expect(client.post).not.toHaveBeenCalled();
+    }
   });
 
   it("should not write when the group already has the build", async () => {
