@@ -115,7 +115,9 @@ export function createAppStoreClient(options: ClientOptions): AppStoreClient {
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (!response.ok) throw new AppStoreApiError(response.status);
-        const data: unknown = await response.json();
+        // Not response.json(): Bun resolves it to null for an empty body, which
+        // would pass for no results and overwrite a snapshot or history.
+        const data: unknown = JSON.parse(await response.text());
         const results =
           isRecord(data) && Array.isArray(data.results) ? data.results : [];
         return results.filter(isRecord);

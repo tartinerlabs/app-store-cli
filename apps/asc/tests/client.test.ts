@@ -106,6 +106,16 @@ describe("createAscClient", () => {
     });
   });
 
+  it("should refuse an empty 200 as not JSON", async () => {
+    // A real server: Bun reads an empty body as null only when it came over HTTP.
+    using server = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const client = await clientFor(key("TEAMKEY001", ISSUER), () =>
+      fetch(server.url),
+    );
+    await expect(client.get("/v1/apps")).rejects.toThrow("is not JSON");
+    await expect(client.post("/v1/apps", {})).rejects.toThrow("is not JSON");
+  });
+
   it("should sign a fresh token for every request", async () => {
     const fetch = vi
       .fn<Fetch>()

@@ -107,7 +107,7 @@ describe("nominations", () => {
     ]);
     expect(queries[0]?.["filter[relatedApps]"]).toEqual(["123"]);
     // Apple rejects every fields[appEvents] name on this endpoint.
-    expect(queries[0]).not.toHaveProperty("fields[appEvents]");
+    expect(queries[0]).not.toHaveProperty(["fields[appEvents]"]);
     const result = JSON.parse(stdout);
     expect(result.nominations[0]).toMatchObject({
       id: "N1",

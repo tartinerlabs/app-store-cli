@@ -1460,7 +1460,7 @@ describe("testflight testers", () => {
       "filter[apps]": "1234567890",
       sort: "lastName",
     });
-    expect(query).not.toHaveProperty("filter[betaGroups]");
+    expect(query).not.toHaveProperty(["filter[betaGroups]"]);
     expect(JSON.parse(result.stdout).testers).toEqual([
       {
         id: "T1",
@@ -1492,7 +1492,7 @@ describe("testflight testers", () => {
       "filter[betaGroups]": "G1",
       "filter[inviteType]": "PUBLIC_LINK",
     });
-    expect(query).not.toHaveProperty("filter[apps]");
+    expect(query).not.toHaveProperty(["filter[apps]"]);
   });
 
   it("should refuse an unknown invite type", async () => {

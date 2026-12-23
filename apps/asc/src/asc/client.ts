@@ -113,6 +113,10 @@ const TOKEN_LIFETIME_S = 120;
 const TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 300_000;
 const DOWNLOAD_TIMEOUT_MS = 300_000;
+// Bun reuses a connection idle for up to 5 minutes and never retries a POST or
+// PATCH on one the network has dropped, so the request that commits a long
+// upload could fail. Reconnect after a few seconds, as Node does.
+const IDLE_CONNECTION_S = 4;
 /** Apple's Notary API takes the same token, on the App Store Connect host. */
 export const NOTARY_API = "https://appstoreconnect.apple.com/notary/v2";
 
@@ -151,7 +155,12 @@ export function tokenClaims(
 /** Signs a fresh ES256 token for every request with the given key. */
 export async function createAscClient(
   key: AscKey,
-  { fetch: send = fetch, now = Date.now }: AscClientOptions = {},
+  {
+    fetch: send = new Bun.FetchSession({
+      keepAlive: { idleTimeout: IDLE_CONNECTION_S },
+    }).fetch,
+    now = Date.now,
+  }: AscClientOptions = {},
 ): Promise<AscClient> {
   let signingKey: CryptoKey;
   try {
@@ -209,7 +218,11 @@ export async function createAscClient(
       throw error;
     });
     // Some errors (e.g. 406) are plain text, not JSON:API, and a 204 has no body.
-    const data: unknown = await response.json().catch(() => undefined);
+    // Not response.json(): Bun resolves it to null for an empty body.
+    const data: unknown = await response
+      .text()
+      .then(JSON.parse)
+      .catch(() => undefined);
     if (!response.ok) throw new AscApiError(response.status, data);
     return response.status === 204 ? NO_CONTENT : data;
   }

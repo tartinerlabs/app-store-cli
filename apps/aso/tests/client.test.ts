@@ -6,7 +6,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
 /** Makes every request answer with a new response from `answer`. */
-const stubFetch = (answer: () => Response) =>
+const stubFetch = (answer: () => Response | Promise<Response>) =>
   vi
     .spyOn(globalThis, "fetch")
     .mockImplementation((async () => answer()) as unknown as typeof fetch);
@@ -88,6 +88,16 @@ describe("createAppStoreClient", () => {
       screenshotCount: 3,
       description: "",
     });
+  });
+
+  it("should fail on an empty answer instead of reporting no results", async () => {
+    // A real server: Bun reads an empty body as null only when it came over HTTP.
+    using server = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const { fetch } = globalThis;
+    stubFetch(() => fetch(server.url));
+    const { client } = setup();
+
+    await expect(client.lookup([7], "gb")).rejects.toBeInstanceOf(SyntaxError);
   });
 
   it("should space requests three seconds apart", async () => {

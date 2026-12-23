@@ -17,9 +17,13 @@ bun fmt                                    # bun fmt --check only reports
 bun run build                              # both binaries: apps/asc/dist/asc and apps/aso/dist/aso
 ```
 
-The pre-commit hook runs GitLeaks, `bun fmt` and `bun lint` on staged files and `bun check` on everything, so each commit has to type-check on its own; the commit-msg hook runs commitlint (scopes `asc` and `aso`, or none). `.github/workflows/ci.yml` runs the same checks with the tests and the build. Versions are set by hand, the same in all three `package.json` files: there is no semantic-release.
+The pre-commit hook runs GitLeaks, `bun fmt` and `bun lint` on staged files and `bun check` on everything, so each commit has to type-check on its own; the commit-msg hook runs commitlint (scopes `asc` and `aso`, or none). `.github/workflows/ci.yml` runs the format, lint, type, test and build checks. Versions are set by hand, the same in all three `package.json` files: there is no semantic-release. After changing them, run `bun install` and commit `bun.lock` with them: it records both apps' versions, `--frozen-lockfile` does not notice when they are stale, and a clone that updates `bun.lock` itself can no longer pull with `asc update`.
 
-Tests need no key and no network: they drive `createProgram` with a mocked client, using `vi` from `bun:test`. Bun ignores `process.exitCode = undefined`, so reset it with `0`.
+Tests need no key and no network: they drive `createProgram` with a mocked client, using `vi` from `bun:test`. Where Bun differs from Node or Vitest:
+
+- `response.json()` resolves to `null` for an empty body received over HTTP (a constructed `Response` still rejects), so parse `response.text()`.
+- `process.exitCode = undefined` is ignored; reset it with `0`.
+- `toHaveProperty("filter[apps]")` reads the string as a path, so `.not` always passes; give the key as an array, `["filter[apps]"]`.
 
 Both tools are Commander CLIs that run on the user's machine, never hosted: `createProgram` in `src/cli.ts` wires the commands and `src/index.ts` is the entry point. Results are JSON on stdout; errors go to stderr as `[kind] message` and a failure exits with code 1.
 
