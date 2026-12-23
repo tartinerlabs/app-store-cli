@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient, AscQuery } from "../src/asc/client.ts";
 import {
   type AscClientProvider,
@@ -494,31 +494,33 @@ describe("reviews", () => {
 });
 
 describe("errors", () => {
-  it.each([["apps"], ["versions", "1"], ["builds", "1"], ["reviews", "1"]])(
-    "should exit with 1 and a classified error from %s",
-    async (...args) => {
-      const provider: AscClientProvider = () => ({
-        ...noWrites(),
-        get: () =>
-          Promise.reject(
-            new AscApiError(404, {
-              errors: [
-                {
-                  status: "404",
-                  code: "NOT_FOUND",
-                  title: "x",
-                  detail: "No app.",
-                },
-              ],
-            }),
-          ),
-      });
-      const result = await run(args, provider);
-      expect(result.exitCode).toBe(1);
-      expect(result.stderr).toMatch(/\[not_found\]/);
-      expect(result.stdout).toBe("");
-    },
-  );
+  it.each<string[]>([
+    ["apps"],
+    ["versions", "1"],
+    ["builds", "1"],
+    ["reviews", "1"],
+  ])("should exit with 1 and a classified error from %s", async (...args) => {
+    const provider: AscClientProvider = () => ({
+      ...noWrites(),
+      get: () =>
+        Promise.reject(
+          new AscApiError(404, {
+            errors: [
+              {
+                status: "404",
+                code: "NOT_FOUND",
+                title: "x",
+                detail: "No app.",
+              },
+            ],
+          }),
+        ),
+    });
+    const result = await run(args, provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/\[not_found\]/);
+    expect(result.stdout).toBe("");
+  });
 
   it("should report a missing key as an auth error", async () => {
     const result = await run(["apps"], () => {
@@ -3277,10 +3279,10 @@ describe("screenshots delete", () => {
     for (const [id, message] of [
       ["H1", "PRODUCT_PAGE_HEADER_ASSET"],
       ["C1", "not on an App Store version localization"],
-    ]) {
+    ] as const) {
       const { client, provider } = screenshotsClient();
       const result = await run(
-        ["screenshots", "delete", id ?? "", "--yes"],
+        ["screenshots", "delete", id, "--yes"],
         provider,
       );
       expect(result.exitCode).toBe(1);
@@ -3560,9 +3562,7 @@ describe("custom-pages", () => {
 });
 
 // Apple's own local id form for resources created in the same request.
-// biome-ignore lint/suspicious/noTemplateCurlyInString: not a template.
 const NEW_VERSION = "${new-appCustomProductPageVersion-id}";
-// biome-ignore lint/suspicious/noTemplateCurlyInString: not a template.
 const NEW_LOCALIZATION = "${new-appCustomProductPageLocalization-id}";
 
 describe("custom-pages create", () => {

@@ -36,8 +36,7 @@ export const EVENT_PLACEMENT_TYPES = [
   "EVENT_DETAILS_PAGE_ASSET",
 ] as const;
 type PlacementType =
-  | (typeof PLACEMENT_TYPES)[number]
-  | (typeof EVENT_PLACEMENT_TYPES)[number];
+  (typeof PLACEMENT_TYPES)[number] | (typeof EVENT_PLACEMENT_TYPES)[number];
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg"]);
 const VIDEO_EXTENSIONS = new Set([".mp4", ".m4v", ".mov"]);

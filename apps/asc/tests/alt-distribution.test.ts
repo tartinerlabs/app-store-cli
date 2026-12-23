@@ -2,7 +2,7 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";

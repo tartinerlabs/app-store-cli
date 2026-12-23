@@ -2,7 +2,7 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { createProgram } from "../src/cli.ts";
 import { appleIncludes } from "./apple-includes.ts";
@@ -65,8 +65,7 @@ async function run(args: string[], client: AscClient) {
     exitCode,
     stdout,
     stderr,
-    // biome-ignore lint/suspicious/noExplicitAny: test results are read loosely
-    json: () => JSON.parse(stdout) as Record<string, any>,
+    json: () => JSON.parse(stdout),
   };
 }
 

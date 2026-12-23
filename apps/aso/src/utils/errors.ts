@@ -1,10 +1,5 @@
 type ErrorKind =
-  | "invalid_input"
-  | "quota"
-  | "unavailable"
-  | "network"
-  | "file"
-  | "unexpected";
+  "invalid_input" | "quota" | "unavailable" | "network" | "file" | "unexpected";
 
 /** Thrown for a non-2xx response from the iTunes Search or Lookup API. */
 export class AppStoreApiError extends Error {

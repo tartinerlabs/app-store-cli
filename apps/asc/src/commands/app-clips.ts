@@ -154,8 +154,7 @@ function includedMany<Attributes>(
 ): AscResource<Attributes>[] {
   const refs = (
     resource.relationships?.[relationship] as
-      | { data?: { type: string; id: string }[] }
-      | undefined
+      { data?: { type: string; id: string }[] } | undefined
   )?.data;
   if (!Array.isArray(refs)) return [];
   return refs.flatMap((ref) => {
@@ -692,7 +691,7 @@ export async function createAdvancedExperience(
     "appClipAdvancedExperienceImages",
     image,
   );
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: Apple's own local id form, not a template.
+  // Apple's own local id form, not a template.
   const localId = "${new-appClipAdvancedExperienceLocalization-id}";
   try {
     const { data } = await client.post<{

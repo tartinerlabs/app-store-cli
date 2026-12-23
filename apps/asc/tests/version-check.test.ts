@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";

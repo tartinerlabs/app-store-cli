@@ -333,8 +333,7 @@ export async function listPackageVersions(
   ) => {
     const data = (
       version.relationships?.[name] as
-        | { data?: { type: string; id: string }[] | null }
-        | undefined
+        { data?: { type: string; id: string }[] | null } | undefined
     )?.data;
     return (Array.isArray(data) ? data : [])
       .map((link) =>

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { runSecurity } from "../src/asc/security.ts";
 import { createProgram } from "../src/cli.ts";
 import { CredentialsError, LocalCommandError } from "../src/utils/errors.ts";

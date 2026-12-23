@@ -3,8 +3,12 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AscClient, createAscClient } from "../src/asc/client.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import {
+  type AscClient,
+  createAscClient,
+  type Fetch,
+} from "../src/asc/client.ts";
 import { createS3Uploader, type S3Uploader, signV4 } from "../src/asc/s3.ts";
 import {
   type AscClientProvider,
@@ -392,7 +396,7 @@ describe("S3 upload", () => {
   it("should send the file in parts to the bucket Apple named, then complete the upload", async () => {
     const file = await software();
     const sent: { url: URL; init: RequestInit }[] = [];
-    const fetch = vi.fn<typeof globalThis.fetch>(async (url, init = {}) => {
+    const fetch = vi.fn<Fetch>(async (url, init = {}) => {
       const target = new URL(String(url));
       sent.push({ url: target, init });
       if (target.searchParams.has("uploads")) {
@@ -449,7 +453,7 @@ describe("S3 upload", () => {
   });
 
   it("should report an S3 error in a 200 response without the credentials", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
+    const fetch = vi.fn<Fetch>(
       async () =>
         new Response("<Error><Code>AccessDenied</Code></Error>", {
           status: 403,
@@ -470,7 +474,7 @@ describe("S3 upload", () => {
   });
 
   it("should refuse a destination that is not a bucket name", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
+    const fetch = vi.fn<Fetch>();
     await expect(
       createS3Uploader({ fetch })(
         {
@@ -491,7 +495,7 @@ describe("App Store Connect client host check", () => {
   it("should send the token to the API and the Notary API, and refuse any other host", async () => {
     const { pem } = await generateP256Pem();
     const fetch = vi
-      .fn<typeof globalThis.fetch>()
+      .fn<Fetch>()
       .mockImplementation(async () => Response.json({ data: [] }));
     const client = await createAscClient(
       { keyId: "2X9R4HXF34", issuerId: ISSUER, privateKey: pem },

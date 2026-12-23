@@ -77,7 +77,7 @@ const EDITABLE_STATES = new Set([
 const RELEASED_STATES = new Set(["LIVE", "REPLACED_WITH_NEW_VERSION"]);
 
 /** Local id for a version created inline with its leaderboard, set or achievement. */
-// biome-ignore lint/suspicious/noTemplateCurlyInString: Apple's syntax for an id local to one request.
+// Apple's syntax for an id local to one request.
 const NEW_VERSION = "${new-version}";
 
 /** What differs between leaderboards, leaderboard sets and achievements. */

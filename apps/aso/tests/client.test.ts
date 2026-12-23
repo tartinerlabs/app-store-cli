@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { createAppStoreClient } from "../src/appstore/client.ts";
 import { AppStoreApiError } from "../src/utils/errors.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
+
+/** Makes every request answer with a new response from `answer`. */
+const stubFetch = (answer: () => Response) =>
+  vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((async () => answer()) as unknown as typeof fetch);
 
 /** A client whose clock advances only when it sleeps. */
 function setup() {
@@ -85,9 +91,7 @@ describe("createAppStoreClient", () => {
   });
 
   it("should space requests three seconds apart", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      json({ results: [] }),
-    );
+    stubFetch(() => json({ results: [] }));
     const { client, sleeps } = setup();
 
     await client.search("a", "us", 10);
@@ -98,9 +102,7 @@ describe("createAppStoreClient", () => {
   });
 
   it("should retry a rate limit twice, then give up", async () => {
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => json({}, 403));
+    const fetch = stubFetch(() => json({}, 403));
     const { client, onRetry } = setup();
 
     await expect(client.search("a", "us", 10)).rejects.toBeInstanceOf(
@@ -111,9 +113,7 @@ describe("createAppStoreClient", () => {
   });
 
   it("should not retry a bad request", async () => {
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => json({}, 400));
+    const fetch = stubFetch(() => json({}, 400));
     const { client, onRetry } = setup();
 
     await expect(client.search("a", "zz", 10)).rejects.toMatchObject({

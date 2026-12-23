@@ -3,7 +3,7 @@ import { mkdtemp, open, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient, AscQuery } from "../src/asc/client.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
 import { planSchedule } from "../src/commands/pricing.ts";
@@ -900,7 +900,7 @@ describe("subscription writes", () => {
       calls += 1;
       return calls === 2
         ? Promise.reject(new AscApiError(500, { errors: [] }))
-        : Promise.resolve({ data: { id: "x" } });
+        : Promise.resolve({ data: { id: "x" } } as never);
     });
     const result = await run(
       [

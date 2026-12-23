@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { Argument, Command, Option } from "commander";
 import * as z from "zod";
 import pkg from "../package.json" with { type: "json" };
-import type { AscClient } from "./asc/client.ts";
+import type { AscClient, Fetch } from "./asc/client.ts";
 import type { CredentialOptions } from "./asc/credentials.ts";
 import { createS3Uploader, type S3Uploader } from "./asc/s3.ts";
 import {
@@ -614,10 +614,10 @@ function collectList(value: string, previous: string[] = []): string[] {
 
 /** Clock and sleep for `builds wait`, fetch for `metadata lint`'s URL checks, and the S3 upload for `notarize submit`; tests pass fakes. */
 export type ProgramOptions = Partial<
-  Pick<WaitDependencies, "sleep" | "now"> & { fetch: typeof fetch }
+  Pick<WaitDependencies, "sleep" | "now"> & { fetch: Fetch }
 > & {
   notaryUpload?: S3Uploader;
-  /** Runs `asc update`'s git and pnpm steps; tests pass a fake. */
+  /** Runs `asc update`'s git and bun steps; tests pass a fake. */
   runStep?: StepRunner;
 };
 
@@ -4822,7 +4822,7 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Update asc and the other command-line tools in its checkout: git pull (fast-forward only), pnpm install and pnpm build in the clone asc runs from. Without --yes, prints the checkout and the steps.",
+      "Update asc and aso in their checkout: git pull (fast-forward only), bun install and bun run build in the clone asc runs from. Without --yes, prints the checkout and the steps.",
     )
     .option(...YES)
     .action(async (options, command: Command) => {

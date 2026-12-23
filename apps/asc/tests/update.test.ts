@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { createProgram } from "../src/cli.ts";
 import { CHECKOUT, type StepRunner } from "../src/commands/update.ts";
 import { CredentialsError, LocalCommandError } from "../src/utils/errors.ts";
@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe("asc update", () => {
   it("finds the repository root", () => {
-    expect(existsSync(join(CHECKOUT, "pnpm-lock.yaml"))).toBe(true);
+    expect(existsSync(join(CHECKOUT, "bun.lock"))).toBe(true);
   });
 
   it("only prints the steps without --yes", async () => {
@@ -58,7 +58,11 @@ describe("asc update", () => {
     expect(JSON.parse(stdout)).toEqual({
       dryRun: true,
       checkout: CHECKOUT,
-      steps: ["git pull --ff-only", "pnpm install", "pnpm build"],
+      steps: [
+        "git pull --ff-only",
+        "bun install --frozen-lockfile",
+        "bun run build",
+      ],
     });
     expect(stderr).toContain("Dry run");
   });
@@ -69,8 +73,8 @@ describe("asc update", () => {
     expect(exitCode).toBe(0);
     expect(runStep.mock.calls).toEqual([
       ["git", ["pull", "--ff-only"], CHECKOUT],
-      ["pnpm", ["install"], CHECKOUT],
-      ["pnpm", ["build"], CHECKOUT],
+      ["bun", ["install", "--frozen-lockfile"], CHECKOUT],
+      ["bun", ["run", "build"], CHECKOUT],
     ]);
     expect(JSON.parse(stdout).dryRun).toBe(false);
   });

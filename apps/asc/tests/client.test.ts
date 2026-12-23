@@ -1,8 +1,8 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { createAscClient } from "../src/asc/client.ts";
+import { beforeAll, describe, expect, it, vi } from "bun:test";
+import { createAscClient, type Fetch } from "../src/asc/client.ts";
 import { readCredentials } from "../src/asc/credentials.ts";
 import { createProgram } from "../src/cli.ts";
 import { type AscKey, keySchema } from "../src/schemas/common.ts";
@@ -44,10 +44,10 @@ function decode(part: string): Record<string, unknown> {
 }
 
 function stubFetch(response: Response) {
-  return vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
+  return vi.fn<Fetch>().mockResolvedValue(response);
 }
 
-function clientFor(key: AscKey, fetch: typeof globalThis.fetch) {
+function clientFor(key: AscKey, fetch: Fetch) {
   return createAscClient(key, { fetch, now: () => NOW });
 }
 
@@ -108,7 +108,7 @@ describe("createAscClient", () => {
 
   it("should sign a fresh token for every request", async () => {
     const fetch = vi
-      .fn<typeof globalThis.fetch>()
+      .fn<Fetch>()
       .mockImplementation(async () => Response.json({ data: [] }));
     let now = NOW;
     const client = await createAscClient(key("TEAMKEY001", ISSUER), {
@@ -188,7 +188,7 @@ describe("createAscClient", () => {
 
   it("should wrap a fetch rejection without a code in NetworkError", async () => {
     const fetch = vi
-      .fn<typeof globalThis.fetch>()
+      .fn<Fetch>()
       .mockRejectedValue(new TypeError("Network connection lost."));
     const client = await clientFor(key("TEAMKEY001", ISSUER), fetch);
     await expect(client.get("/v1/apps")).rejects.toBeInstanceOf(NetworkError);

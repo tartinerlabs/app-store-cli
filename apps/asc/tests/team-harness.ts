@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { vi } from "vitest";
+import { vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import {
   type AscClientProvider,

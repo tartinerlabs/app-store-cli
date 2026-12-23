@@ -243,8 +243,7 @@ async function readCategories(client: AscClient) {
       // A to-many relationship's data is a list.
       (
         (category.relationships?.subcategories?.data as unknown as
-          | { id: string }[]
-          | undefined) ?? []
+          { id: string }[] | undefined) ?? []
       ).map(({ id }) => id),
     ]),
   );

@@ -1,7 +1,11 @@
 import { gzipSync } from "node:zlib";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AscClient, createAscClient } from "../src/asc/client.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import {
+  type AscClient,
+  createAscClient,
+  type Fetch,
+} from "../src/asc/client.ts";
 import { parseReport, reportText } from "../src/asc/reports.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
@@ -761,9 +765,7 @@ describe("createAscClient downloads", () => {
   it("should read a report with a token and return its bytes", async () => {
     const { pem } = await generateP256Pem();
     const body = gzip("a\tb\tc\n");
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response(body));
+    const fetch = vi.fn<Fetch>().mockResolvedValue(new Response(body));
     const client = await createAscClient(
       { keyId: "TEAMKEY001", issuerId: ISSUER, privateKey: pem },
       { fetch },
@@ -786,7 +788,7 @@ describe("createAscClient downloads", () => {
   it("should throw AscApiError when a report download is refused", async () => {
     const { pem } = await generateP256Pem();
     const fetch = vi
-      .fn<typeof globalThis.fetch>()
+      .fn<Fetch>()
       .mockResolvedValue(Response.json({ errors: [] }, { status: 404 }));
     const client = await createAscClient(
       { keyId: "TEAMKEY001", issuerId: ISSUER, privateKey: pem },
@@ -800,9 +802,7 @@ describe("createAscClient downloads", () => {
 
   it("should fetch a signed URL without the token, and refuse one that is not HTTPS", async () => {
     const { pem } = await generateP256Pem();
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response(gzip("x")));
+    const fetch = vi.fn<Fetch>().mockResolvedValue(new Response(gzip("x")));
     const client = await createAscClient(
       { keyId: "TEAMKEY001", issuerId: ISSUER, privateKey: pem },
       { fetch },

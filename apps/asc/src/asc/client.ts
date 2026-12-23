@@ -94,8 +94,14 @@ export interface AscClient {
   downloadSigned(url: string): Promise<Uint8Array>;
 }
 
+/** The part of `fetch` the CLI calls, without the extras Bun's own type adds. */
+export type Fetch = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
 export interface AscClientOptions {
-  fetch?: typeof fetch;
+  fetch?: Fetch;
   /** @default Date.now */
   now?: () => number;
 }

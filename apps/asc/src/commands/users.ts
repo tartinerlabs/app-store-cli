@@ -76,8 +76,7 @@ function visibleApps(
   resource: AscResource<PersonAttributes>,
 ) {
   const relationship = resource.relationships?.visibleApps as
-    | { data?: { type: string; id: string }[] }
-    | undefined;
+    { data?: { type: string; id: string }[] } | undefined;
   return (relationship?.data ?? []).map(({ id }) => {
     const app = document.included?.find(
       (item) => item.type === "apps" && item.id === id,

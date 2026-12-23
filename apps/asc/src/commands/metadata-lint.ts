@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { Fetch } from "../asc/client.ts";
 
 /**
  * Checks App Store listing text for what App Review commonly rejects:
@@ -96,7 +97,7 @@ export interface Listing {
 }
 
 export interface LintDependencies {
-  fetch: typeof fetch;
+  fetch: Fetch;
   now: () => number;
 }
 
@@ -130,7 +131,7 @@ const asText = (value: unknown) =>
 
 /** Fetches a listing URL, HEAD first and GET when HEAD is refused. */
 async function checkUrl(
-  fetcher: typeof fetch,
+  fetcher: Fetch,
   url: string,
 ): Promise<{ status?: number; error?: string }> {
   for (const method of ["HEAD", "GET"]) {

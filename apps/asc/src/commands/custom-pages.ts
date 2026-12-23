@@ -250,12 +250,12 @@ export async function createCustomPage(
   // Inline-created resources take a local id that the request's own relationships refer to.
   const versionRef = {
     type: "appCustomProductPageVersions",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: Apple's own local id form, not a template.
+    // Apple's own local id form, not a template.
     id: "${new-appCustomProductPageVersion-id}",
   };
   const localizationRef = {
     type: "appCustomProductPageLocalizations",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: Apple's own local id form, not a template.
+    // Apple's own local id form, not a template.
     id: "${new-appCustomProductPageLocalization-id}",
   };
   const created = await client

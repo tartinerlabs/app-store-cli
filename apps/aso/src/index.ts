@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { createAppStoreClient } from "./appstore/client.ts";
 import { createProgram } from "./cli.ts";
 

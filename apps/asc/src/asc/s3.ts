@@ -5,6 +5,7 @@ import {
   NetworkError,
   UnexpectedResponseError,
 } from "../utils/errors.ts";
+import type { Fetch } from "./client.ts";
 
 /**
  * Uploads a notarization file to the Amazon S3 bucket and object Apple's
@@ -29,7 +30,7 @@ export type S3Uploader = (
 ) => Promise<void>;
 
 export interface S3UploaderOptions {
-  fetch?: typeof fetch;
+  fetch?: Fetch;
   /** @default Date.now */
   now?: () => number;
   /** @default 16 MiB; S3 needs at least 5 MiB for every part but the last. */

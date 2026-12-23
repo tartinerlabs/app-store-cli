@@ -12,8 +12,8 @@ export const CHECKOUT = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const STEPS: [string, string[]][] = [
   ["git", ["pull", "--ff-only"]],
-  ["pnpm", ["install"]],
-  ["pnpm", ["build"]],
+  ["bun", ["install", "--frozen-lockfile"]],
+  ["bun", ["run", "build"]],
 ];
 
 /** Runs one command in `cwd`; its output goes to stderr so stdout stays JSON. */

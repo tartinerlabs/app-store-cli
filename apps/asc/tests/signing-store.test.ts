@@ -3,7 +3,7 @@ import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { decryptFile, encryptFile } from "../src/asc/store.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
@@ -213,73 +213,77 @@ describe("signing sync", () => {
     expect(result.stderr).toContain("Dry run");
   });
 
-  it("should create, store only encrypted files and fetch them on another machine", {
-    timeout: 30_000,
-  }, async () => {
-    const remote = await bareRepository();
-    const post = vi.fn((path: string) =>
-      Promise.resolve(
-        path === "/v1/certificates" ? certificateResponse : profileResponse,
-      ),
-    );
-    const out = join(await mkdtemp(join(tmpdir(), "asc-out-")), "signing");
-    const client = mockClient({
-      get: appleWith(),
-      post: post as unknown as AscClient["post"],
-    });
-    const created = await run(
-      syncArgs(remote, "--out-dir", out, "--yes"),
-      client,
-    );
-    expect(created.stderr).toBe("");
-    expect(created.exitCode).toBe(0);
-    const output = JSON.parse(created.stdout);
-    expect(output).toMatchObject({
-      dryRun: false,
-      committed: true,
-      certificate: { id: "CERT1", status: "created" },
-      profiles: [{ id: "PROF1", status: "created" }],
-    });
-    expect(storeFiles(remote)).toEqual([
-      "certs/DISTRIBUTION/CERT1.cer.enc",
-      "certs/DISTRIBUTION/CERT1.key.enc",
-      "profiles/IOS_APP_STORE/com.example.app/PROF1.mobileprovision.enc",
-    ]);
-    const key = await readFile(join(out, "CERT1.key"), "utf8");
-    expect(key).toContain("PRIVATE KEY");
-    expect((await stat(join(out, "CERT1.key"))).mode & 0o777).toBe(0o600);
-    expect(created.stdout).not.toContain(key.split("\n")[1]);
-    expect(created.stdout).not.toContain(PASSPHRASE);
+  it(
+    "should create, store only encrypted files and fetch them on another machine",
+    {
+      timeout: 30_000,
+    },
+    async () => {
+      const remote = await bareRepository();
+      const post = vi.fn((path: string) =>
+        Promise.resolve(
+          path === "/v1/certificates" ? certificateResponse : profileResponse,
+        ),
+      );
+      const out = join(await mkdtemp(join(tmpdir(), "asc-out-")), "signing");
+      const client = mockClient({
+        get: appleWith(),
+        post: post as unknown as AscClient["post"],
+      });
+      const created = await run(
+        syncArgs(remote, "--out-dir", out, "--yes"),
+        client,
+      );
+      expect(created.stderr).toBe("");
+      expect(created.exitCode).toBe(0);
+      const output = JSON.parse(created.stdout);
+      expect(output).toMatchObject({
+        dryRun: false,
+        committed: true,
+        certificate: { id: "CERT1", status: "created" },
+        profiles: [{ id: "PROF1", status: "created" }],
+      });
+      expect(storeFiles(remote)).toEqual([
+        "certs/DISTRIBUTION/CERT1.cer.enc",
+        "certs/DISTRIBUTION/CERT1.key.enc",
+        "profiles/IOS_APP_STORE/com.example.app/PROF1.mobileprovision.enc",
+      ]);
+      const key = await readFile(join(out, "CERT1.key"), "utf8");
+      expect(key).toContain("PRIVATE KEY");
+      expect((await stat(join(out, "CERT1.key"))).mode & 0o777).toBe(0o600);
+      expect(created.stdout).not.toContain(key.split("\n")[1]);
+      expect(created.stdout).not.toContain(PASSPHRASE);
 
-    // A CI machine: read only, nothing created.
-    const ciOut = await mkdtemp(join(tmpdir(), "asc-ci-"));
-    const ciClient = mockClient({ get: appleWith() });
-    const fetched = await run(
-      syncArgs(remote, "--out-dir", ciOut, "--readonly"),
-      ciClient,
-    );
-    expect(fetched.exitCode).toBe(0);
-    expect(JSON.parse(fetched.stdout)).toMatchObject({
-      dryRun: false,
-      certificate: { id: "CERT1", status: "current" },
-      profiles: [{ id: "PROF1", status: "current" }],
-    });
-    expect(ciClient.post).not.toHaveBeenCalled();
-    expect(await readFile(join(ciOut, "CERT1.key"), "utf8")).toBe(key);
-    expect(
-      await readFile(
-        join(ciOut, "com.example.app.IOS_APP_STORE.mobileprovision"),
-        "utf8",
-      ),
-    ).toBe("profile bytes");
+      // A CI machine: read only, nothing created.
+      const ciOut = await mkdtemp(join(tmpdir(), "asc-ci-"));
+      const ciClient = mockClient({ get: appleWith() });
+      const fetched = await run(
+        syncArgs(remote, "--out-dir", ciOut, "--readonly"),
+        ciClient,
+      );
+      expect(fetched.exitCode).toBe(0);
+      expect(JSON.parse(fetched.stdout)).toMatchObject({
+        dryRun: false,
+        certificate: { id: "CERT1", status: "current" },
+        profiles: [{ id: "PROF1", status: "current" }],
+      });
+      expect(ciClient.post).not.toHaveBeenCalled();
+      expect(await readFile(join(ciOut, "CERT1.key"), "utf8")).toBe(key);
+      expect(
+        await readFile(
+          join(ciOut, "com.example.app.IOS_APP_STORE.mobileprovision"),
+          "utf8",
+        ),
+      ).toBe("profile bytes");
 
-    // The wrong passphrase cannot read the store.
-    vi.stubEnv("ASC_SIGNING_PASSPHRASE", "not the passphrase at all");
-    const wrong = await run(syncArgs(remote, "--readonly"), ciClient);
-    expect(wrong.exitCode).toBe(1);
-    expect(wrong.stderr).toContain("[invalid_input]");
-    expect(wrong.stderr).toContain("passphrase is wrong");
-  });
+      // The wrong passphrase cannot read the store.
+      vi.stubEnv("ASC_SIGNING_PASSPHRASE", "not the passphrase at all");
+      const wrong = await run(syncArgs(remote, "--readonly"), ciClient);
+      expect(wrong.exitCode).toBe(1);
+      expect(wrong.stderr).toContain("[invalid_input]");
+      expect(wrong.stderr).toContain("passphrase is wrong");
+    },
+  );
 
   it("should fail read only when the store has nothing usable", async () => {
     const remote = await bareRepository();
