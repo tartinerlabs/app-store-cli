@@ -1,16 +1,24 @@
 {
   "name": "app-store-cli",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.ts",
+  "version": "0.45.0",
+  "description": "Command-line tools for App Store Connect (asc) and App Store Optimisation (aso).",
+  "workspaces": {
+    "packages": [
+      "apps/*"
+    ],
+    "catalog": {
+      "commander": "15.1.0",
+      "zod": "4.6.7"
+    }
+  },
   "scripts": {
-    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile=dist/app-store-cli ./index.ts",
+    "build": "bun run --filter '*' build",
     "prepare": "husky",
     "test": "bun test"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "devEngines": {
     "packageManager": {
       "name": "bun",

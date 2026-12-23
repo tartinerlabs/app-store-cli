@@ -3,3 +3,7 @@
 exact = true
 # Only install versions published at least 1 day ago (in seconds)
 minimumReleaseAge = 86400
+
+[fmt]
+# Keep long Markdown tables compact instead of padding every cell
+proseWrap = "never"
