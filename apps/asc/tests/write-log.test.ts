@@ -21,6 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 /** Runs the CLI and returns what it logged next to its output. */
@@ -220,6 +221,67 @@ describe("the write log", () => {
     expect(new Set(secret.filter((name) => !references.test(name)))).toEqual(
       new Set(["demoAccountPassword"]),
     );
+  });
+
+  it("keeps Apple's message about an api write out", async () => {
+    const body = join(await mkdtemp(join(tmpdir(), "asc-log-")), "body.json");
+    await writeFile(body, '{"data":{"notes":"hunter2"}}');
+    const client = mockClient({
+      patch: vi.fn(() =>
+        Promise.reject(
+          new AscApiError(409, { errors: [{ detail: "Bad hunter2" }] }),
+        ),
+      ),
+    });
+
+    const { exitCode, stderr, entries } = await runLogged(
+      ["api", "PATCH", "/v1/y/1", "--body", body],
+      client,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("Bad hunter2");
+    expect(entries[0]).toMatchObject({
+      outcome: "failed",
+      error: "[unexpected]",
+      requests: [{ status: 409 }],
+    });
+    expect(JSON.stringify(entries)).not.toContain("hunter2");
+  });
+
+  it("hides a secret that Apple's error repeats", async () => {
+    vi.stubEnv("ASC_DEMO_ACCOUNT_PASSWORD", "12345678");
+    vi.stubEnv("ASC_TEST_SECRET", "a-long-webhook-secret");
+    const refuse = (_path: string, body: unknown) =>
+      Promise.reject(
+        new AscApiError(409, {
+          errors: [{ meta: { at: 12345678 }, detail: JSON.stringify(body) }],
+        }),
+      );
+    const client = mockClient({
+      get: vi.fn(async () => ({
+        data: { type: "betaAppReviewDetails", id: "D1", attributes: {} },
+      })) as AscClient["get"],
+      post: vi.fn(refuse) as AscClient["post"],
+      patch: vi.fn(refuse) as AscClient["patch"],
+    });
+
+    for (const args of [
+      ["testflight", "review-details", "set", "1", "--notes", "Hi"],
+      [
+        ...["webhooks", "create", "1", "--name", "Builds"],
+        ...["--url", "https://example.com/hook"],
+        ...["--event", "BUILD_UPLOAD_STATE_UPDATED"],
+        ...["--secret-env", "ASC_TEST_SECRET"],
+      ],
+    ]) {
+      const { stderr, entries } = await runLogged(args, client);
+      expect(entries[0]?.requests[0]?.status).toBe(409);
+      for (const text of [stderr, JSON.stringify(entries)]) {
+        expect(text).toContain("[hidden]");
+        expect(text).not.toMatch(/12345678|a-long-webhook-secret/);
+      }
+    }
   });
 
   it("leaves out dry runs, reads and input that is refused", async () => {

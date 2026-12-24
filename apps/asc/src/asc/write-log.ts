@@ -58,9 +58,16 @@ export function appendWriteLog(entry: WriteLogEntry, path = WRITE_LOG_PATH) {
   }
 }
 
+const HIDDEN = "[hidden]";
+
+/** Whether an option or request attribute with this name holds a secret. */
+function isSecret(name: string): boolean {
+  return /(password|passphrase|secret|token)$/i.test(name);
+}
+
 /** An option's value as the log may keep it. */
 function safeValue(name: string, value: unknown): unknown {
-  if (/(password|passphrase|secret|token)$/i.test(name)) return "[hidden]";
+  if (isSecret(name)) return HIDDEN;
   if (Array.isArray(value)) return value.map((item) => safeValue(name, item));
   return typeof value === "string" ? redact(value) : value;
 }
@@ -84,14 +91,42 @@ export function invocation(
   return { command: names.join(" "), args: command.args, options };
 }
 
-/** The same client, noting each change request in `requests` as it is sent. */
+/** The secrets in a request body, found by their attribute names. */
+function secretsIn(value: unknown, name = ""): string[] {
+  if (typeof value === "string") return value && isSecret(name) ? [value] : [];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([key, item]) => secretsIn(item, key));
+}
+
+/** The same value with the secrets replaced in every text it holds. */
+function withoutSecrets(value: unknown, secrets: string[]): unknown {
+  if (typeof value === "string") {
+    return secrets.reduce((text, s) => text.replaceAll(s, HIDDEN), value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => withoutSecrets(item, secrets));
+  }
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      withoutSecrets(item, secrets),
+    ]),
+  );
+}
+
+/**
+ * The same client, noting each change request in `requests` as it is sent.
+ * Where Apple's error repeats a secret from the request, it is replaced, so
+ * neither the log nor the terminal shows it.
+ */
 function recordRequests(
   client: AscClient,
   requests: LoggedRequest[],
 ): AscClient {
   async function record<T>(
     method: LoggedRequest["method"],
-    path: string,
+    [path, body]: [path: string, body?: unknown],
     send: () => Promise<T>,
   ): Promise<T> {
     const { pathname } = new URL(path, "https://api.appstoreconnect.apple.com");
@@ -102,16 +137,19 @@ function recordRequests(
       request.status = "ok";
       return response;
     } catch (error) {
-      if (error instanceof AscApiError) request.status = error.status;
-      throw error;
+      if (!(error instanceof AscApiError)) throw error;
+      request.status = error.status;
+      throw new AscApiError(
+        error.status,
+        withoutSecrets(error.data, secretsIn(body)),
+      );
     }
   }
   return {
     ...client,
-    post: (...args) => record("POST", args[0], () => client.post(...args)),
-    patch: (...args) => record("PATCH", args[0], () => client.patch(...args)),
-    delete: (...args) =>
-      record("DELETE", args[0], () => client.delete(...args)),
+    post: (...args) => record("POST", args, () => client.post(...args)),
+    patch: (...args) => record("PATCH", args, () => client.patch(...args)),
+    delete: (...args) => record("DELETE", args, () => client.delete(...args)),
   };
 }
 
@@ -120,7 +158,8 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 /**
  * Runs a write and logs how it ended: finished, failed, or interrupted, such
  * as by Ctrl-C while --wait polls after the change was made. With `logResult`
- * false the entry leaves the result out.
+ * false the entry leaves out the result, and all but the kind of an error,
+ * since Apple's message can repeat the request.
  */
 export async function logWrite<Result>(
   save: WriteLogger,
@@ -149,7 +188,7 @@ export async function logWrite<Result>(
     save({
       ...about,
       outcome: "failed",
-      error: `[${kind}] ${message}`,
+      error: logResult ? `[${kind}] ${message}` : `[${kind}]`,
       requests,
     });
     throw error;

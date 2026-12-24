@@ -214,18 +214,6 @@ export const setReviewDetailsInput = z
 
 const HIDDEN = "[hidden]";
 
-/** Replaces the password wherever Apple's error body repeats it. */
-function withoutSecret(error: unknown, secret: string | undefined): unknown {
-  if (!secret || !(error instanceof AscApiError)) return error;
-  const escaped = JSON.stringify(secret).slice(1, -1);
-  const body = JSON.stringify(error.data ?? null);
-  if (!body.includes(escaped)) return error;
-  return new AscApiError(
-    error.status,
-    JSON.parse(body.replaceAll(escaped, HIDDEN)),
-  );
-}
-
 /**
  * Sets a version's App Review details, creating them if it has none. The
  * password is always sent when given, since it cannot be compared without
@@ -266,30 +254,26 @@ export async function setReviewDetails(
     ...(password === undefined ? {} : { demoAccountPassword: password }),
   };
   let id = detail?.id ?? null;
-  try {
-    if (!detail) {
-      const created = await client.post<{ data: AscResource }>(
-        "/v1/appStoreReviewDetails",
-        {
-          data: {
-            type: "appStoreReviewDetails",
-            attributes,
-            relationships: {
-              appStoreVersion: {
-                data: { type: "appStoreVersions", id: input.versionId },
-              },
+  if (!detail) {
+    const created = await client.post<{ data: AscResource }>(
+      "/v1/appStoreReviewDetails",
+      {
+        data: {
+          type: "appStoreReviewDetails",
+          attributes,
+          relationships: {
+            appStoreVersion: {
+              data: { type: "appStoreVersions", id: input.versionId },
             },
           },
         },
-      );
-      id = created.data.id;
-    } else if (changed.length > 0) {
-      await client.patch(`/v1/appStoreReviewDetails/${detail.id}`, {
-        data: { type: "appStoreReviewDetails", id: detail.id, attributes },
-      });
-    }
-  } catch (error) {
-    throw withoutSecret(error, password);
+      },
+    );
+    id = created.data.id;
+  } else if (changed.length > 0) {
+    await client.patch(`/v1/appStoreReviewDetails/${detail.id}`, {
+      data: { type: "appStoreReviewDetails", id: detail.id, attributes },
+    });
   }
   return { dryRun: false, ...base, reviewDetailId: id, changed };
 }
