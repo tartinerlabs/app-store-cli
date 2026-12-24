@@ -30,7 +30,7 @@ bun run build                              # apps/asc/dist/asc and apps/aso/dist
 
 Paths in this section are relative to `apps/asc`.
 
-`src/index.ts` calls `createProgram(getClient, options)` in `src/cli.ts`, which registers the command groups in the order help lists them. It also holds the root options, `update` and `completion`. The rest of the Commander wiring is in `src/cli/`, one file per group or for a few related ones (`provisioning.ts` has `certificates`, `profiles`, `bundle-ids` and `devices`), each taking the shared `CliContext` from `src/cli/context.ts`; options that several groups use are in `src/cli/options.ts`. The files in `src/commands/` hold no wiring, only Zod input schemas and functions that take an `AscClient` and the parsed input and return the result to print. They do not match commands one to one: `versions` is in `versions.ts`, `version-check.ts` and `release.ts`, and `iap.ts` also holds `subscriptions`. The imports of a group's file in `src/cli/` show what is where. Many file names exist in both folders, so name the folder too.
+`src/index.ts` calls `createProgram(getClient, options)` in `src/cli.ts`, which registers the command groups in the order help lists them. It also holds the root options, `update` and `completion`. The rest of the Commander wiring is in `src/cli/`, one file per group or for a few related ones (`provisioning.ts` has `certificates`, `profiles`, `bundle-ids` and `devices`), each taking the shared `CliContext` from `src/cli/context.ts`; options that several groups use are in `src/cli/options.ts`. The files in `src/commands/` hold no wiring, only Zod input schemas and functions that take an `AscClient` and the parsed input and return the result to print. They do not match commands one to one: `versions`, for example, is in `versions.ts`, `version-check.ts` and `release.ts`. The imports of a group's file in `src/cli/` show what is where. Many file names exist in both folders, so name the folder too.
 
 - **`run`** in `src/cli/context.ts` validates the input, gets the client, prints the result as one JSON document on stdout and turns errors into `[kind] message` on stderr with exit code 1. Notes and progress go to `stderr(command)`.
 - **`runWrite`** wraps `run` for writes and logs each one to `~/Library/Logs/asc/writes.jsonl` (`src/asc/write-log.ts`). Only `src/index.ts` passes the logger, so tests never touch that file. `runLocalWrite` is for commands that need no key.
@@ -74,6 +74,7 @@ What several command groups use lives in `src/asc/`. Reuse these instead of writ
 - `upload.ts`: `sendParts` and `md5`
 - `client.ts`: `allPages`
 - `prices.ts`: `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
+- `purchases.ts`: what `iap` and `subscriptions` share, such as `localize`, review screenshots and `submitProduct`
 - `version-state.ts`: `VERSION_EDITABLE_STATES`, the shorter `APP_INFO_EDITABLE_STATES`, and `readVersionState`. `readVersion` in `src/commands/release.ts` is a different one: it also reads the app, build and phased release.
 
 Lint rules in the root `bunfig.toml` keep the layers one-way: `src/cli/` uses `src/commands/`, which uses `src/asc/`, never the other way, and commands cannot reach the API key or the global `fetch`. The two apps cannot import each other.
@@ -88,10 +89,10 @@ Mocked tests accept any path, query or body, so they do not show that Apple will
 - Names vary by endpoint: an in-app purchase is `inAppPurchaseV2` in some relationships and `inAppPurchase` in others, and an upload is committed with `sourceFileChecksum`, `sourceFileChecksums` or neither. Take them from Apple's OpenAPI spec (4.6.1 was used so far), not from a similar command.
 - `filter[...]` is not always an exact match: `filter[identifier]` also matches prefixes. Compare the value before acting on what comes back.
 - Dates carry mixed UTC offsets. Compare them with `Date.parse`, not as strings.
-- In-app purchases, subscriptions and subscription groups keep their names and descriptions in versions, which are what goes to review (`VersionKind` in `iap.ts`). Apple's documentation, but not its spec, marks the older requests as deprecated: `inAppPurchaseSubmissions`, `subscriptionSubmissions`, and localizations and images read from or written to the product itself.
+- In-app purchases, subscriptions and subscription groups keep their names and descriptions in versions, which are what goes to review (`VersionKind` in `src/asc/purchases.ts`). Apple's documentation, but not its spec, marks the older requests as deprecated: `inAppPurchaseSubmissions`, `subscriptionSubmissions`, and localizations and images read from or written to the product itself.
 - `appScreenshotSets`, `appPreviewSets`, `appEventScreenshots`, `appEventVideoClips` and `subscriptionAvailabilities` are deprecated. Screenshots, app previews and event media go through the App Asset Library in `src/asc/media.ts`; App Clip and Game Center images, review screenshots and review attachments have their own endpoints.
 - Apple has no API to reset ratings, withdraw a beta app review submission or create a release of a background asset pack.
-- Comments mark assumptions about Apple that were not tried on the real API with "Assumption:" or "Unverified"; mark new ones too. No mark does not mean it was tried: the offer and volume tier writes in `subscription-offers.ts` and `iap.ts`, `containerFilePath` in `xcode-cloud workflows set` and Apple refusing duplicate profile names in `signing.ts` are all unverified.
+- Comments mark assumptions about Apple that were not tried on the real API with "Assumption:" or "Unverified"; mark new ones too. No mark does not mean it was tried: the offer and volume tier writes in `subscription-offers.ts` and `subscriptions.ts`, `containerFilePath` in `xcode-cloud workflows set` and Apple refusing duplicate profile names in `signing.ts` are all unverified.
 
 ## Tests
 
