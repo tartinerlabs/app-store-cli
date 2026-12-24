@@ -1,5 +1,9 @@
 import { Command, Option } from "commander";
 import {
+  reviewScreenshotInput,
+  reviewScreenshotReadInput,
+} from "../asc/purchases.ts";
+import {
   createSubscription,
   createSubscriptionGroup,
   createSubscriptionGroupInput,
@@ -14,19 +18,17 @@ import {
   PLAN_TYPES,
   priceSubscription,
   priceSubscriptionInput,
-  reviewScreenshotInput,
-  reviewScreenshotReadInput,
-  SUBSCRIPTION_PERIODS,
   setSubscription,
   setSubscriptionAvailability,
   setSubscriptionInput,
   submitSubscription,
   submitSubscriptionInput,
+  SUBSCRIPTION_PERIODS,
   subscriptionAvailabilityInput,
   subscriptionInput,
   subscriptionsInput,
   uploadSubscriptionReviewScreenshot,
-} from "../commands/iap.ts";
+} from "../commands/subscriptions.ts";
 import type { CliContext } from "./context.ts";
 import {
   collectList,

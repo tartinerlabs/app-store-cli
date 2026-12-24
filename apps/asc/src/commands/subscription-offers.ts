@@ -15,7 +15,7 @@ import {
   getSubscription,
   planSubscriptionPrices,
   readSubscriptionPrices,
-} from "./iap.ts";
+} from "./subscriptions.ts";
 
 /**
  * Subscription offers: introductory offers per territory, promotional

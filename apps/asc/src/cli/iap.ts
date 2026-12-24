@@ -1,5 +1,9 @@
 import { Command, Option } from "commander";
 import {
+  reviewScreenshotInput,
+  reviewScreenshotReadInput,
+} from "../asc/purchases.ts";
+import {
   createIap,
   createIapInput,
   getIap,
@@ -11,11 +15,9 @@ import {
   listIaps,
   localizeIap,
   localizeIapInput,
-  PRODUCT_STATES,
   priceIap,
   priceIapInput,
-  reviewScreenshotInput,
-  reviewScreenshotReadInput,
+  PRODUCT_STATES,
   setIap,
   setIapAvailability,
   setIapInput,
