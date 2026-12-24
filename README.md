@@ -27,18 +27,24 @@ This is an unofficial project, not affiliated with, endorsed by or supported by 
 
 ## Installation
 
-You need git and [Bun](https://bun.com) 1.5.0. Build both tools and link them into a folder on your `PATH`, such as `~/.local/bin`:
+On a Mac with Apple silicon, install both tools into `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tartinerlabs/app-store-cli/main/install.sh | bash
+```
+
+`asc update` replaces both with the latest release. In a terminal, `asc` looks for a new release once a day and tells you when there is one.
+
+### From source
+
+On other machines, build the tools with git and [Bun](https://bun.com) 1.5.0, then link to `apps/asc/dist/asc` and `apps/aso/dist/aso` from a folder on your `PATH`. `asc update` does not update these.
 
 ```sh
 git clone https://github.com/tartinerlabs/app-store-cli.git
 cd app-store-cli
 bun install
 bun run build
-mkdir -p ~/.local/bin
-ln -s "$PWD/apps/asc/dist/asc" "$PWD/apps/aso/dist/aso" ~/.local/bin/
 ```
-
-`asc update` pulls the clone and rebuilds both. It finds the clone through the links, so don't copy the binaries.
 
 ## `asc`: App Store Connect
 

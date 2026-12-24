@@ -1,68 +1,152 @@
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { chmod, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import * as z from "zod";
+import pkg from "../../package.json" with { type: "json" };
+import type { Fetch } from "../asc/client.ts";
 import { LocalCommandError } from "../utils/errors.ts";
 
-// Updates the checkout this CLI runs from: asc is a binary built in a clone
-// (~/.local/bin links to apps/asc/dist/asc), so updating means pulling and
-// rebuilding that clone. aso, in the same clone, is rebuilt too. The build
-// replaces the binary with a new file, so the running one is not disturbed.
+// Replaces the installed asc and aso with those of the latest GitHub release,
+// which .github/workflows/release.yml builds. The asset names are set there.
 
-/**
- * The repository root. A compiled binary has no source folder on disk, so it
- * counts up from its own path; process.execPath has symlinks resolved.
- */
-export const CHECKOUT = Bun.isStandaloneExecutable
-  ? resolve(dirname(process.execPath), "../../..")
-  : resolve(import.meta.dir, "../../../..");
+const RELEASES = "https://github.com/tartinerlabs/app-store-cli/releases";
+const PLATFORM = "darwin-arm64";
+/** asc last: if replacing stops after aso, the old asc still sees an update to finish. */
+const TOOLS = ["aso", "asc"];
 
-const STEPS: [string, string[]][] = [
-  ["git", ["pull", "--ff-only"]],
-  ["bun", ["install", "--frozen-lockfile"]],
-  ["bun", ["run", "build"]],
-];
+/** The folder a release of asc is installed in, or undefined for one built in a clone or run from source. */
+export function installDirectory(
+  execPath: string = process.execPath,
+  standalone: boolean = Bun.isStandaloneExecutable,
+  platform = `${process.platform}-${process.arch}`,
+): string | undefined {
+  if (!standalone || platform !== PLATFORM) return;
+  // process.execPath has symlinks resolved, so a link to a clone's build counts as that build.
+  if (basename(execPath) !== "asc") return;
+  if (execPath.endsWith("/apps/asc/dist/asc")) return;
+  return dirname(execPath);
+}
 
-/** Runs one command in `cwd`; its output goes to stderr so stdout stays JSON. */
-export type StepRunner = (
-  command: string,
-  args: string[],
-  cwd: string,
-) => Promise<void>;
-
-export const runStep: StepRunner = (command, args, cwd) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", 2, 2] });
-    const name = [command, ...args].join(" ");
-    child.on("error", () =>
-      reject(new LocalCommandError(`Could not run ${name}.`)),
+async function request(
+  fetch: Fetch,
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new LocalCommandError(
+      "Could not reach GitHub for the latest release. Check connectivity and retry.",
     );
-    child.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(
-            new LocalCommandError(`${name} failed with exit code ${code}.`),
-          ),
-    );
+  }
+}
+
+/** The version of the latest release, or undefined if there is none. */
+export async function latestVersion(
+  fetch: Fetch,
+  signal: AbortSignal = AbortSignal.timeout(15_000),
+): Promise<string | undefined> {
+  // Redirects to the release's page, or to the list when there is no release.
+  // Unlike GitHub's API, this has no hourly limit of 60 requests per IP.
+  const response = await request(fetch, `${RELEASES}/latest`, {
+    redirect: "manual",
+    signal,
   });
+  const location = response.headers.get("location");
+  if (location === RELEASES) return;
+  const version = location?.match(/\/releases\/tag\/v(\d+\.\d+\.\d+)$/)?.[1];
+  if (!version) {
+    throw new LocalCommandError(
+      `GitHub did not name the latest release (HTTP ${response.status}). Retry shortly.`,
+    );
+  }
+  return version;
+}
+
+export function isNewer(version: string, current: string): boolean {
+  return Bun.semver.order(version, current) > 0;
+}
+
+async function download(
+  fetch: Fetch,
+  version: string,
+  asset: string,
+): Promise<Uint8Array> {
+  const response = await request(
+    fetch,
+    `${RELEASES}/download/v${version}/${asset}`,
+    { signal: AbortSignal.timeout(300_000) },
+  );
+  if (!response.ok) {
+    throw new LocalCommandError(
+      `Could not download ${asset} of v${version} (HTTP ${response.status}). Nothing was replaced.`,
+    );
+  }
+  try {
+    return new Uint8Array(await response.arrayBuffer());
+  } catch {
+    throw new LocalCommandError(
+      `The download of ${asset} stopped partway. Nothing was replaced; retry.`,
+    );
+  }
+}
 
 export const updateInput = z.object({ dryRun: z.boolean().default(false) });
 
-/** Pulls the checkout (fast-forward only), installs dependencies and builds. */
-export async function updateCheckout(
+/** Installs the latest release over the current one, if it is newer. */
+export async function updateRelease(
   input: z.output<typeof updateInput>,
-  run: StepRunner = runStep,
-  checkout: string = CHECKOUT,
+  fetch: Fetch,
+  directory: string | undefined = installDirectory(),
+  current: string = pkg.version,
 ) {
-  if (!existsSync(join(checkout, "apps/asc/src/commands/update.ts"))) {
+  if (!directory) {
     throw new LocalCommandError(
-      `asc update needs asc to run from apps/asc/dist in its checkout, and ${checkout} is not one. Link to the binary there instead of copying it.`,
+      `asc update replaces an asc installed from a release, on a Mac with Apple silicon. This one was built from source: update it with git pull, bun install and bun run build, or install a release from ${RELEASES}.`,
     );
   }
-  const steps = STEPS.map(([command, args]) => [command, ...args].join(" "));
-  if (input.dryRun) return { dryRun: true, checkout, steps };
-  for (const [command, args] of STEPS) {
-    await run(command, args, checkout);
+  const latest = await latestVersion(fetch);
+  const about = { current, latest: latest ?? null, directory };
+  if (!latest || !isNewer(latest, current)) {
+    return { dryRun: input.dryRun, ...about, updated: [] };
   }
-  return { dryRun: false, checkout, steps };
+  const files = TOOLS.map((tool) => ({
+    asset: `${tool}-${PLATFORM}`,
+    path: join(directory, tool),
+    // In the same folder, so that the rename replaces the file in one step.
+    temporary: join(directory, `.${tool}-${process.pid}.download`),
+  }));
+  const updated = files.map(({ path }) => path);
+  if (input.dryRun) return { dryRun: true, ...about, updated };
+
+  const [sums, ...contents] = await Promise.all(
+    ["SHA256SUMS", ...files.map(({ asset }) => asset)].map((asset) =>
+      download(fetch, latest, asset),
+    ),
+  );
+  const lines = new TextDecoder().decode(sums).split("\n");
+  for (const [index, { asset }] of files.entries()) {
+    const hash = new Bun.CryptoHasher("sha256")
+      .update(contents[index]!)
+      .digest("hex");
+    if (!lines.includes(`${hash}  ${asset}`)) {
+      throw new LocalCommandError(
+        `${asset} of v${latest} does not match its checksum. Nothing was replaced.`,
+      );
+    }
+  }
+  try {
+    for (const [index, { temporary }] of files.entries()) {
+      await writeFile(temporary, contents[index]!, { flag: "wx" });
+      await chmod(temporary, 0o755);
+    }
+    // A new file each: writing into the running binary would make macOS kill it.
+    for (const { temporary, path } of files) await rename(temporary, path);
+  } catch (error) {
+    throw new LocalCommandError(
+      `Could not replace the files in ${directory}: ${error instanceof Error ? error.message : error}. Run asc update again to finish.`,
+    );
+  } finally {
+    for (const { temporary } of files) await rm(temporary, { force: true });
+  }
+  return { dryRun: false, ...about, updated };
 }
