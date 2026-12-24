@@ -7,6 +7,9 @@ import {
 } from "../utils/errors.ts";
 import { pageInfo } from "./client.ts";
 
+// Certificates, profiles, bundle IDs and devices are Apple's Provisioning
+// endpoints, which only team keys can use.
+
 export const bundleIdIdSchema = idSchema("bundle-ids");
 
 /** An Apple enum value such as IOS_DISTRIBUTION; Apple checks the value itself. */

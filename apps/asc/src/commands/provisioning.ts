@@ -27,9 +27,9 @@ import {
   UploadIncompleteError,
 } from "../utils/errors.ts";
 
-// Certificates, profiles, bundle IDs and devices are Apple's Provisioning
-// endpoints. Private keys and profile contents only ever go to files the user
-// names: never to stdout, errors or logs.
+// Certificates and profiles; bundle IDs and devices are in identifiers.ts.
+// Private keys and profile contents only ever go to files the user names:
+// never to stdout, errors or logs.
 
 const certificateIdSchema = idSchema("certificates");
 
