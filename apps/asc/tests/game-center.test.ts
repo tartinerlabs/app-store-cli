@@ -716,6 +716,48 @@ describe("game-center", () => {
       });
     });
 
+    it("should say the old image is gone when Apple refuses the new one", async () => {
+      const args = [
+        "game-center",
+        "leaderboards",
+        "upload-image",
+        "LB1",
+        "--locale",
+        "en-US",
+        "--file",
+        join(dir, "hs.png"),
+      ];
+      const refused = {
+        post: () =>
+          Promise.reject(
+            new AscApiError(409, {
+              errors: [{ status: "409", detail: "Not in this state." }],
+            }),
+          ),
+        delete: () => Promise.resolve(),
+      };
+
+      const replacing = routed(reads, refused);
+      const replaced = await run(args, replacing.provider);
+      expect(replaced.exitCode).toBe(1);
+      expect(replacing.client.delete).toHaveBeenCalledTimes(1);
+      expect(replaced.stderr).toContain("Not in this state.");
+      expect(replaced.stderr).toContain(
+        "The old en-US image (OLD) of leaderboard LB1 was already deleted",
+      );
+
+      const {
+        "/v2/gameCenterLeaderboardLocalizations/L2/image": _,
+        ...withoutImage
+      } = reads;
+      const first = routed(withoutImage, refused);
+      const added = await run(args, first.provider);
+      expect(added.exitCode).toBe(1);
+      expect(first.client.delete).not.toHaveBeenCalled();
+      expect(added.stderr).toContain("Not in this state.");
+      expect(added.stderr).not.toContain("already deleted");
+    });
+
     it("should refuse a file that is not a PNG or JPEG", async () => {
       const { provider } = routed(reads);
       const result = await run(

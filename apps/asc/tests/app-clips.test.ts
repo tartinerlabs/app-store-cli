@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -414,6 +414,76 @@ describe("app-clips", () => {
       },
     });
     expect(JSON.parse(stdout).imageId).toBe("IMG1");
+  });
+
+  it("should say the old header image is gone when the new one fails", async () => {
+    const file = await image();
+    const args = [
+      "app-clips",
+      "header-image",
+      "upload",
+      "D1",
+      "--locale",
+      "en-US",
+      "--file",
+      file,
+    ];
+    const refused = () =>
+      Promise.reject(
+        new AscApiError(409, {
+          errors: [{ status: "409", detail: "Not in this state." }],
+        }),
+      );
+    const gone = "The old en-US header image (H1) was already deleted";
+
+    const reserving = routed(defaultRoutes());
+    vi.mocked(reserving.client.post).mockImplementation(refused);
+    const unreserved = await run(args, reserving.provider);
+    expect(unreserved.exitCode).toBe(1);
+    expect(reserving.client.delete).toHaveBeenCalledTimes(1);
+    expect(unreserved.stderr).toContain("Not in this state.");
+    expect(unreserved.stderr).toContain(gone);
+
+    const committing = routed(defaultRoutes());
+    vi.mocked(committing.client.patch).mockImplementation(refused);
+    const uncommitted = await run(args, committing.provider);
+    expect(uncommitted.exitCode).toBe(1);
+    expect(uncommitted.stderr).toContain("IMG1 was reserved but not committed");
+    expect(uncommitted.stderr).toContain(gone);
+
+    const {
+      "/v1/appClipDefaultExperienceLocalizations/L1/appClipHeaderImage": _,
+      ...none
+    } = defaultRoutes() as Record<string, unknown>;
+    const first = routed(none);
+    vi.mocked(first.client.post).mockImplementation(refused);
+    const added = await run(args, first.provider);
+    expect(added.exitCode).toBe(1);
+    expect(first.client.delete).not.toHaveBeenCalled();
+    expect(added.stderr).toContain("Not in this state.");
+    expect(added.stderr).not.toContain("already deleted");
+  });
+
+  it("should keep the old header image when the file cannot be read", async () => {
+    const file = await image();
+    await chmod(file, 0o000);
+    const { client, provider } = routed(defaultRoutes());
+    const { exitCode, stderr } = await run(
+      [
+        "app-clips",
+        "header-image",
+        "upload",
+        "D1",
+        "--locale",
+        "en-US",
+        "--file",
+        file,
+      ],
+      provider,
+    );
+    expect(exitCode).toBe(1);
+    expect(client.delete).not.toHaveBeenCalled();
+    expect(stderr).toContain("Could not read the file");
   });
 
   it("should refuse a header image for a locale the experience lacks", async () => {

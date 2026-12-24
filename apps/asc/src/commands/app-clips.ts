@@ -465,7 +465,7 @@ export async function setDefaultExperience(
   };
 }
 
-/** An image to upload: a non-empty PNG or JPEG. */
+/** An image to upload: a non-empty PNG or JPEG, read once for its MD5 so that a file that cannot be read is refused before anything changes. */
 async function readImage(path: string) {
   if (!IMAGE_EXTENSIONS.has(extname(path).toLowerCase())) {
     throw new InvalidInputError(
@@ -473,16 +473,18 @@ async function readImage(path: string) {
     );
   }
   let fileSize: number;
+  let checksum: string;
   try {
     const info = await stat(path);
     if (!info.isFile()) throw new Error("not a file");
     fileSize = info.size;
+    checksum = await md5(path);
   } catch {
     throw new NotFoundError(`Could not read the file ${path}.`);
   }
   if (fileSize === 0)
     throw new InvalidInputError(`${basename(path)} is empty.`);
-  return { path, fileName: basename(path), fileSize };
+  return { path, fileName: basename(path), fileSize, checksum };
 }
 
 /** Reserves an image, sends the parts Apple lists and commits it with its MD5. */
@@ -492,7 +494,6 @@ async function uploadImage(
   image: Awaited<ReturnType<typeof readImage>>,
   relationships?: Record<string, unknown>,
 ) {
-  const checksum = await md5(image.path);
   const { data: reserved } = await client.post<{
     data: AscResource<ImageAttributes>;
   }>(`/v1/${type}`, {
@@ -514,7 +515,7 @@ async function uploadImage(
       data: {
         type,
         id: reserved.id,
-        attributes: { uploaded: true, sourceFileChecksum: checksum },
+        attributes: { uploaded: true, sourceFileChecksum: image.checksum },
       },
     });
   } catch (error) {
@@ -559,19 +560,25 @@ export async function uploadHeaderImage(
   };
   if (input.dryRun) return { dryRun: true, action: "upload", ...planned };
   // Apple keeps one header image per localization, so the old one goes first.
-  if (localization.headerImage) {
-    await client.delete(
-      `/v1/appClipHeaderImages/${localization.headerImage.id}`,
+  const old = localization.headerImage;
+  if (old) await client.delete(`/v1/appClipHeaderImages/${old.id}`);
+  let imageId: string;
+  try {
+    imageId = await uploadImage(client, "appClipHeaderImages", image, {
+      appClipDefaultExperienceLocalization: {
+        data: {
+          type: "appClipDefaultExperienceLocalizations",
+          id: localization.id,
+        },
+      },
+    });
+  } catch (error) {
+    if (!old) throw error;
+    throw new UploadIncompleteError(
+      `The old ${input.locale} header image (${old.id}) was already deleted, so the locale has none until an upload succeeds.`,
+      { cause: error },
     );
   }
-  const imageId = await uploadImage(client, "appClipHeaderImages", image, {
-    appClipDefaultExperienceLocalization: {
-      data: {
-        type: "appClipDefaultExperienceLocalizations",
-        id: localization.id,
-      },
-    },
-  });
   return { dryRun: false, action: "upload", ...planned, imageId };
 }
 

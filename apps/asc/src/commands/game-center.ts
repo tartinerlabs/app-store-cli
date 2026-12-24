@@ -1021,9 +1021,9 @@ export function uploadImage(kind: GameCenterKind) {
     }
     // A localization holds one image, so the old one goes first.
     if (replaced) await client.delete(`/v2/${kind.imageType}/${replaced.id}`);
-    const reserved = await client.post<{ data: AscResource<ImageAttributes> }>(
-      `/v2/${kind.imageType}`,
-      {
+    let reserved: { data: AscResource<ImageAttributes> };
+    try {
+      reserved = await client.post(`/v2/${kind.imageType}`, {
         data: {
           type: kind.imageType,
           attributes: { fileName: file.fileName, fileSize: file.fileSize },
@@ -1033,8 +1033,14 @@ export function uploadImage(kind: GameCenterKind) {
             },
           },
         },
-      },
-    );
+      });
+    } catch (error) {
+      if (!replaced) throw error;
+      throw new UploadIncompleteError(
+        `The old ${input.locale} image (${replaced.id}) of ${kind.label} ${input.id} was already deleted from the version being prepared, which has none for that locale until an upload succeeds.`,
+        { cause: error },
+      );
+    }
     try {
       const operations = reserved.data.attributes?.uploadOperations ?? [];
       if (operations.length === 0) {

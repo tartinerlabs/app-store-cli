@@ -510,6 +510,41 @@ describe("iap writes", () => {
     );
   });
 
+  it("should say the old review screenshot is gone when Apple refuses the new one", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "asc-shot-"));
+    const file = join(dir, "review.png");
+    await writeFile(file, new Uint8Array([1, 2, 3]));
+    const refused = {
+      "POST /v1/inAppPurchaseAppStoreReviewScreenshots": new AscApiError(409, {
+        errors: [{ status: "409", detail: "Not in this state." }],
+      }),
+    };
+    const args = ["iap", "review-screenshot", "upload", "IAP1", "--file", file];
+
+    const replacing = mock(
+      {
+        "/v2/inAppPurchases/IAP1/appStoreReviewScreenshot": {
+          data: { type: "inAppPurchaseAppStoreReviewScreenshots", id: "OLD" },
+        },
+      },
+      refused,
+    );
+    const replaced = await run(args, replacing.provider);
+    expect(replaced.exitCode).toBe(1);
+    expect(replacing.client.delete).toHaveBeenCalledTimes(1);
+    expect(replaced.stderr).toContain("Not in this state.");
+    expect(replaced.stderr).toContain(
+      "The old screenshot (OLD) was already deleted",
+    );
+
+    const first = mock({}, refused);
+    const added = await run(args, first.provider);
+    expect(added.exitCode).toBe(1);
+    expect(first.client.delete).not.toHaveBeenCalled();
+    expect(added.stderr).toContain("Not in this state.");
+    expect(added.stderr).not.toContain("already deleted");
+  });
+
   it("should print an in-app purchase's review screenshot", async () => {
     const { provider } = mock({
       "/v2/inAppPurchases/IAP1/appStoreReviewScreenshot": {

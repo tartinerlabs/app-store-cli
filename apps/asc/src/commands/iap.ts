@@ -1044,20 +1044,27 @@ async function uploadReviewScreenshot(
   };
   if (target.dryRun) return { dryRun: true, ...plan };
   if (old) await client.delete(`/v1/${target.type}/${old.id}`);
-  const reserved = await client.post<{
-    data: AscResource<ScreenshotAttributes>;
-  }>(`/v1/${target.type}`, {
-    data: {
-      type: target.type,
-      attributes: { fileName: plan.file, fileSize: bytes.length },
-      relationships: {
-        [target.parent.relationship]: relationship(
-          target.parent.type,
-          target.parent.id,
-        ),
+  let reserved: { data: AscResource<ScreenshotAttributes> };
+  try {
+    reserved = await client.post(`/v1/${target.type}`, {
+      data: {
+        type: target.type,
+        attributes: { fileName: plan.file, fileSize: bytes.length },
+        relationships: {
+          [target.parent.relationship]: relationship(
+            target.parent.type,
+            target.parent.id,
+          ),
+        },
       },
-    },
-  });
+    });
+  } catch (error) {
+    if (!old) throw error;
+    throw new UploadIncompleteError(
+      `The old screenshot (${old.id}) was already deleted, so the product has none until an upload succeeds.`,
+      { cause: error },
+    );
+  }
   const id = reserved.data.id;
   try {
     const operations = reserved.data.attributes?.uploadOperations ?? [];
