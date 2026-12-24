@@ -15,15 +15,17 @@ export interface CredentialOptions {
 /**
  * Whether an option or variable gives any part of a key. The stored key is
  * then left out altogether, so two keys are never mixed.
+ * An empty option counts: it is often an unset shell variable, and a write
+ * must then stop instead of changing the stored key's account.
  */
 export function givesCredentials(
   options: CredentialOptions,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   return Boolean(
-    options.keyId ||
-    options.issuerId ||
-    options.privateKey ||
+    options.keyId !== undefined ||
+    options.issuerId !== undefined ||
+    options.privateKey !== undefined ||
     env.ASC_KEY_ID ||
     env.ASC_ISSUER_ID ||
     env.ASC_PRIVATE_KEY_PATH,

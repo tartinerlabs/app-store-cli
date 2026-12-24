@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import type { CredentialOptions } from "../src/asc/credentials.ts";
+import {
+  type CredentialOptions,
+  readCredentials,
+} from "../src/asc/credentials.ts";
 import { type KeyStore, keychainStore } from "../src/asc/key-store.ts";
 import type { runSecurity } from "../src/asc/security.ts";
 import type { WriteLogEntry } from "../src/asc/write-log.ts";
@@ -161,6 +164,20 @@ describe("the stored key", () => {
     expect(provider.mock.calls[0]?.[0].stored).toBeUndefined();
     expect(keyStore.read).not.toHaveBeenCalled();
   });
+
+  it.each(["--key-id", "--issuer-id", "--private-key"])(
+    "should be left out when %s is empty",
+    async (option) => {
+      const keyStore = memoryStore(KEY);
+      const provider = vi.fn(async (options: CredentialOptions) => {
+        await readCredentials(options);
+        return apps();
+      });
+      const result = await runCli([option, "", "apps"], provider, { keyStore });
+      expect(result.stderr).toContain("[auth]");
+      expect(keyStore.read).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ["accept a team", KEY, false],
