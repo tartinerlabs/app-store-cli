@@ -467,52 +467,44 @@ type Placement = Awaited<ReturnType<typeof listPlacements>>[number];
 const mediaKey = (type: string | undefined, group: string | undefined) =>
   `${type} ${group}`;
 
-/**
- * Compares a folder from `metadata pull` with App Store Connect and applies
- * only the differences: fields, copyright, new locales and files not yet
- * placed. With `syncScreenshots`, also removes placements the folder does
- * not have and reorders to the folder's order. The lint runs first and stops
- * the push on errors unless `ignoreLint`. With `dryRun`, prints the plan.
- */
-export async function pushMetadata(
-  client: AscClient,
-  input: z.output<typeof pushInput>,
-  dependencies: LintDependencies,
-) {
-  const folder = await readFolder(input.dir);
-  const lint = await lintListing(folder, input, dependencies);
-  if (lint.errors > 0 && !input.ignoreLint) {
-    const shown = lint.findings
-      .filter(({ severity }) => severity === "error")
-      .slice(0, 10)
-      .map(
-        ({ locale, field, rule, message }) =>
-          `${locale ? `${locale} ` : ""}${field} (${rule}): ${message}`,
-      );
-    throw new InvalidInputError(
-      `The metadata lint found ${lint.errors} error(s), so nothing was pushed: ${shown.join(" ")} Fix them, turn a rule off with --rule <name>=off, or pass --ignore-lint.`,
+/** Stops a push whose folder has lint errors, naming the first ten. */
+function refuseLintErrors(lint: Awaited<ReturnType<typeof lintListing>>) {
+  if (lint.errors === 0) return;
+  const shown = lint.findings
+    .filter(({ severity }) => severity === "error")
+    .slice(0, 10)
+    .map(
+      ({ locale, field, rule, message }) =>
+        `${locale ? `${locale} ` : ""}${field} (${rule}): ${message}`,
     );
-  }
-
-  const version = await pickVersion(
-    client,
-    input.appId,
-    input.platform,
-    input.versionId,
+  throw new InvalidInputError(
+    `The metadata lint found ${lint.errors} error(s), so nothing was pushed: ${shown.join(" ")} Fix them, turn a rule off with --rule <name>=off, or pass --ignore-lint.`,
   );
-  const appInfo = await pickAppInfo(client, input.appId);
-  const remote = await readListing(client, version.id, appInfo.id);
+}
+
+/** A folder locale's field changes; an id is missing when App Store Connect has no such localization yet. */
+interface LocaleChanges {
+  locale: string;
+  versionLocalizationId?: string;
+  appInfoLocalizationId?: string;
+  version: FieldChange[];
+  appInfo: FieldChange[];
+}
+
+/** What the folder changes in the listing's text: the copyright, if it differs, and each locale's fields. */
+function compareListing(
+  folder: Awaited<ReturnType<typeof readFolder>>,
+  remote: Awaited<ReturnType<typeof readListing>>,
+) {
   const remoteByLocale = new Map(
     remote.locales.map((item) => [item.locale, item]),
   );
-
   const copyright =
     folder.copyright === undefined ||
     value(folder.copyright) === remote.copyright
       ? undefined
       : { from: remote.copyright, to: value(folder.copyright) };
-
-  const locales = folder.locales.map(({ locale, fields }) => {
+  const locales = folder.locales.map(({ locale, fields }): LocaleChanges => {
     const current = remoteByLocale.get(locale);
     return {
       locale,
@@ -522,6 +514,11 @@ export async function pushMetadata(
       appInfo: diff(APP_INFO_FIELDS, fields, current?.fields ?? {}),
     };
   });
+  return { copyright, locales };
+}
+
+/** An app info localization cannot be created without a name. */
+function refuseUnnamedLocales(locales: LocaleChanges[]) {
   for (const item of locales) {
     if (!item.appInfoLocalizationId && item.appInfo.length > 0) {
       if (!item.appInfo.some(({ field, to }) => field === "name" && to)) {
@@ -531,19 +528,10 @@ export async function pushMetadata(
       }
     }
   }
+}
 
-  // Screenshots and previews: files whose name matches a placement are already there.
-  const target: UploadTarget = {
-    localizationType: "appStoreVersionLocalizations",
-    relationship: "appStoreVersionLocalization",
-    feature: "APP_STORE_VERSIONS",
-    label: `Version ${version.version}`,
-    localesCommand: "metadata",
-    localizations: locales.map(({ locale, versionLocalizationId }) => ({
-      locale,
-      id: versionLocalizationId ?? "",
-    })),
-  };
+/** Each folder locale's placements now: none for a version localization yet to be created. */
+async function readPlacements(client: AscClient, locales: LocaleChanges[]) {
   const existing = new Map<string, Placement[]>();
   for (const { locale, versionLocalizationId } of locales) {
     existing.set(
@@ -553,6 +541,21 @@ export async function pushMetadata(
         : [],
     );
   }
+  return existing;
+}
+
+/**
+ * Compares the folder's screenshots and previews with the placements: files
+ * whose name matches one are already there. `matched` maps each of those, as
+ * `<locale>/<file>`, to its placement id; `all` holds every file. `removing`
+ * is empty without `syncScreenshots`.
+ */
+async function planMedia(
+  client: AscClient,
+  input: Pick<z.output<typeof pushInput>, "dir" | "syncScreenshots">,
+  target: UploadTarget,
+  existing: Map<string, Placement[]>,
+) {
   const all: PlannedFile[] = [];
   const matched = new Map<string, string>();
   const unmatched = new Map(
@@ -600,78 +603,99 @@ export async function pushMetadata(
         })),
       )
     : [];
+  return { all, matched, adding, removing, skipped };
+}
 
-  /** Each type and group whose order, after removing and appending, differs from the folder's. */
-  const reorders = input.syncScreenshots
-    ? locales.flatMap(({ locale }) => {
-        const kept = (existing.get(locale) ?? []).filter(
-          ({ id }) => !removing.some((item) => item.id === id),
-        );
-        const groups = new Map<string, PlannedFile[]>();
-        for (const file of all.filter((item) => item.locale === locale)) {
-          const key = mediaKey(file.placementType, file.placementGroup);
-          groups.set(key, [...(groups.get(key) ?? []), file]);
-        }
-        return [...groups.values()].flatMap((files) => {
-          const first = files[0];
-          if (!first) return [];
-          const key = mediaKey(first.placementType, first.placementGroup);
-          const wanted = files.map(({ file }) => file);
-          const keptHere = kept.filter(
-            (placement) =>
-              mediaKey(placement.placementType, placement.placementGroup) ===
-              key,
-          );
-          const byPlacement = new Map(
-            [...matched].map(([name, id]) => [
-              id,
-              name.slice(locale.length + 1),
-            ]),
-          );
-          const result = [
-            ...keptHere.map(({ id }) => byPlacement.get(id) ?? id),
-            ...files
-              .filter(({ file }) => !matched.has(`${locale}/${file}`))
-              .map(({ file }) => file),
-          ];
-          if (result.every((name, index) => name === wanted[index])) return [];
-          return [
-            {
-              locale,
-              placementType: first.placementType,
-              placementGroup: first.placementGroup ?? "",
-              order: wanted,
-            },
-          ];
-        });
-      })
-    : [];
+type MediaPlan = Awaited<ReturnType<typeof planMedia>>;
 
-  // A version past review takes only promotional text; an app info only while prepared.
-  const versionEditable = VERSION_EDITABLE_STATES.has(version.state ?? "");
-  if (!versionEditable) {
-    const blocked = [
-      ...(copyright ? ["copyright"] : []),
-      ...locales.flatMap(
-        ({ locale, versionLocalizationId, version: changes }) => [
-          ...(versionLocalizationId || changes.length === 0
-            ? []
-            : [`${locale} (new locale)`]),
-          ...changes
-            .filter(({ field }) => field !== "promotionalText")
-            .map(({ field }) => `${locale} ${field}`),
-        ],
-      ),
-      ...(adding.length + removing.length + reorders.length > 0
-        ? ["screenshots and previews"]
-        : []),
-    ];
-    if (blocked.length > 0) {
-      throw new NotEditableError(
-        `Version ${version.version} is ${version.state}, so only promotional text can change; the folder also changes ${blocked.join(", ")}. Push to a version that is PREPARE_FOR_SUBMISSION or rejected with --version-id.`,
-      );
+/** Each type and group whose order, after removing and appending, differs from the folder's. */
+function planReorders(
+  locales: LocaleChanges[],
+  existing: Map<string, Placement[]>,
+  { all, matched, removing }: MediaPlan,
+) {
+  return locales.flatMap(({ locale }) => {
+    const kept = (existing.get(locale) ?? []).filter(
+      ({ id }) => !removing.some((item) => item.id === id),
+    );
+    const groups = new Map<string, PlannedFile[]>();
+    for (const file of all.filter((item) => item.locale === locale)) {
+      const key = mediaKey(file.placementType, file.placementGroup);
+      groups.set(key, [...(groups.get(key) ?? []), file]);
     }
+    return [...groups.values()].flatMap((files) => {
+      const first = files[0];
+      if (!first) return [];
+      const key = mediaKey(first.placementType, first.placementGroup);
+      const wanted = files.map(({ file }) => file);
+      const keptHere = kept.filter(
+        (placement) =>
+          mediaKey(placement.placementType, placement.placementGroup) === key,
+      );
+      const byPlacement = new Map(
+        [...matched].map(([name, id]) => [id, name.slice(locale.length + 1)]),
+      );
+      const result = [
+        ...keptHere.map(({ id }) => byPlacement.get(id) ?? id),
+        ...files
+          .filter(({ file }) => !matched.has(`${locale}/${file}`))
+          .map(({ file }) => file),
+      ];
+      if (result.every((name, index) => name === wanted[index])) return [];
+      return [
+        {
+          locale,
+          placementType: first.placementType,
+          placementGroup: first.placementGroup ?? "",
+          order: wanted,
+        },
+      ];
+    });
+  });
+}
+
+/** Everything a push writes. */
+interface PushChanges {
+  copyright: ReturnType<typeof compareListing>["copyright"];
+  locales: LocaleChanges[];
+  media: MediaPlan;
+  reorders: ReturnType<typeof planReorders>;
+}
+
+/** A version past review takes only promotional text. */
+function refuseClosedVersion(
+  version: Awaited<ReturnType<typeof pickVersion>>,
+  { copyright, locales, media, reorders }: PushChanges,
+) {
+  if (VERSION_EDITABLE_STATES.has(version.state ?? "")) return;
+  const blocked = [
+    ...(copyright ? ["copyright"] : []),
+    ...locales.flatMap(
+      ({ locale, versionLocalizationId, version: changes }) => [
+        ...(versionLocalizationId || changes.length === 0
+          ? []
+          : [`${locale} (new locale)`]),
+        ...changes
+          .filter(({ field }) => field !== "promotionalText")
+          .map(({ field }) => `${locale} ${field}`),
+      ],
+    ),
+    ...(media.adding.length + media.removing.length + reorders.length > 0
+      ? ["screenshots and previews"]
+      : []),
+  ];
+  if (blocked.length > 0) {
+    throw new NotEditableError(
+      `Version ${version.version} is ${version.state}, so only promotional text can change; the folder also changes ${blocked.join(", ")}. Push to a version that is PREPARE_FOR_SUBMISSION or rejected with --version-id.`,
+    );
   }
+}
+
+/** An app info takes changes only while it is prepared or rejected. */
+function refuseClosedAppInfo(
+  appInfo: Awaited<ReturnType<typeof pickAppInfo>>,
+  locales: LocaleChanges[],
+) {
   if (
     !APP_INFO_EDITABLE_STATES.has(appInfo.state ?? "") &&
     locales.some(({ appInfo: changes }) => changes.length > 0)
@@ -680,8 +704,16 @@ export async function pushMetadata(
       `App info ${appInfo.id} is ${appInfo.state}, so its name, subtitle and privacy links can no longer change. Create a new version so App Store Connect opens an app info to edit.`,
     );
   }
+}
 
-  const plan = {
+/** The changes as the dry run and the result print them, without the locales that stay as they are. */
+function showPlan({
+  copyright,
+  locales,
+  media: { adding, removing },
+  reorders,
+}: PushChanges) {
+  return {
     copyright,
     locales: locales
       .map(
@@ -719,87 +751,135 @@ export async function pushMetadata(
             0,
       ),
   };
-  const changes = Boolean(copyright) || plan.locales.length > 0;
-  const shownSkipped = skipped.filter(
-    (path) => !path.endsWith(`/${METADATA_FILE}`),
-  );
-  const base = {
-    action: "metadata-push",
-    version,
-    appInfo,
-    lint,
-    plan,
-    skipped: shownSkipped,
-  };
-  if (input.dryRun) return { dryRun: true, ...base, changes };
+}
 
+/** Updates the locale's version localization, or creates it if it has fields or files to hold, and returns a created one's id. */
+async function writeVersionLocalization(
+  client: AscClient,
+  versionId: string,
+  item: LocaleChanges,
+  hasFiles: boolean,
+) {
+  const needsVersion = item.version.length > 0 || hasFiles;
+  if (item.versionLocalizationId && item.version.length > 0) {
+    await client.patch(
+      `/v1/appStoreVersionLocalizations/${item.versionLocalizationId}`,
+      {
+        data: {
+          type: "appStoreVersionLocalizations",
+          id: item.versionLocalizationId,
+          attributes: attributes(item.version),
+        },
+      },
+    );
+  } else if (!item.versionLocalizationId && needsVersion) {
+    const created = await client.post<{ data: AscResource }>(
+      "/v1/appStoreVersionLocalizations",
+      {
+        data: {
+          type: "appStoreVersionLocalizations",
+          attributes: { locale: item.locale, ...attributes(item.version) },
+          relationships: {
+            appStoreVersion: {
+              data: { type: "appStoreVersions", id: versionId },
+            },
+          },
+        },
+      },
+    );
+    return created.data.id;
+  }
+  return undefined;
+}
+
+/** Updates or creates the locale's app info localization, if its fields change. */
+async function writeAppInfoLocalization(
+  client: AscClient,
+  appInfoId: string,
+  item: LocaleChanges,
+) {
+  if (item.appInfo.length === 0) return;
+  if (item.appInfoLocalizationId) {
+    await client.patch(
+      `/v1/appInfoLocalizations/${item.appInfoLocalizationId}`,
+      {
+        data: {
+          type: "appInfoLocalizations",
+          id: item.appInfoLocalizationId,
+          attributes: attributes(item.appInfo),
+        },
+      },
+    );
+  } else {
+    await client.post("/v1/appInfoLocalizations", {
+      data: {
+        type: "appInfoLocalizations",
+        attributes: { locale: item.locale, ...attributes(item.appInfo) },
+        relationships: {
+          appInfo: { data: { type: "appInfos", id: appInfoId } },
+        },
+      },
+    });
+  }
+}
+
+/** Writes the copyright and each locale's fields; returns the created version localizations' ids by locale. */
+async function writeText(
+  client: AscClient,
+  { versionId, appInfoId }: { versionId: string; appInfoId: string },
+  { copyright, locales, media }: PushChanges,
+) {
   if (copyright) {
-    await client.patch(`/v1/appStoreVersions/${version.id}`, {
+    await client.patch(`/v1/appStoreVersions/${versionId}`, {
       data: {
         type: "appStoreVersions",
-        id: version.id,
+        id: versionId,
         attributes: { copyright: copyright.to },
       },
     });
   }
   const createdIds = new Map<string, string>();
   for (const item of locales) {
-    const needsVersion =
-      item.version.length > 0 ||
-      adding.some((file) => file.locale === item.locale);
-    if (item.versionLocalizationId && item.version.length > 0) {
-      await client.patch(
-        `/v1/appStoreVersionLocalizations/${item.versionLocalizationId}`,
-        {
-          data: {
-            type: "appStoreVersionLocalizations",
-            id: item.versionLocalizationId,
-            attributes: attributes(item.version),
-          },
-        },
-      );
-    } else if (!item.versionLocalizationId && needsVersion) {
-      const created = await client.post<{ data: AscResource }>(
-        "/v1/appStoreVersionLocalizations",
-        {
-          data: {
-            type: "appStoreVersionLocalizations",
-            attributes: { locale: item.locale, ...attributes(item.version) },
-            relationships: {
-              appStoreVersion: {
-                data: { type: "appStoreVersions", id: version.id },
-              },
-            },
-          },
-        },
-      );
-      createdIds.set(item.locale, created.data.id);
-    }
-    if (item.appInfo.length === 0) continue;
-    if (item.appInfoLocalizationId) {
-      await client.patch(
-        `/v1/appInfoLocalizations/${item.appInfoLocalizationId}`,
-        {
-          data: {
-            type: "appInfoLocalizations",
-            id: item.appInfoLocalizationId,
-            attributes: attributes(item.appInfo),
-          },
-        },
-      );
-    } else {
-      await client.post("/v1/appInfoLocalizations", {
-        data: {
-          type: "appInfoLocalizations",
-          attributes: { locale: item.locale, ...attributes(item.appInfo) },
-          relationships: {
-            appInfo: { data: { type: "appInfos", id: appInfo.id } },
-          },
-        },
-      });
-    }
+    const createdId = await writeVersionLocalization(
+      client,
+      versionId,
+      item,
+      media.adding.some((file) => file.locale === item.locale),
+    );
+    if (createdId !== undefined) createdIds.set(item.locale, createdId);
+    await writeAppInfoLocalization(client, appInfoId, item);
   }
+  return createdIds;
+}
 
+/** Puts each reordered group in the folder's order; `placementIds` is keyed as `matched` is. */
+async function writeOrder(
+  client: AscClient,
+  { locales, reorders }: PushChanges,
+  placementIds: Map<string, string>,
+) {
+  for (const { locale, placementGroup, order } of reorders) {
+    // Only a localization that was already there has placements to reorder.
+    const localizationId =
+      locales.find((item) => item.locale === locale)?.versionLocalizationId ??
+      "";
+    await orderPlacements(
+      client,
+      localizationId,
+      placementGroup,
+      order.map((file) => placementIds.get(`${locale}/${file}`) ?? ""),
+    );
+  }
+}
+
+/** Removes, uploads and reorders screenshots and previews; returns the uploaded files. */
+async function writeMedia(
+  client: AscClient,
+  { appId, target }: { appId: string; target: UploadTarget },
+  changes: PushChanges,
+  createdIds: Map<string, string>,
+) {
+  const { matched, adding, removing } = changes.media;
   for (const { id } of removing) {
     await client.delete(`/v1/appAssetLibraryPlacements/${id}`);
   }
@@ -809,7 +889,7 @@ export async function pushMetadata(
   }));
   const uploaded =
     files.length > 0
-      ? await placeFiles(client, input.appId, target, files, {
+      ? await placeFiles(client, appId, target, files, {
           rerunSkipsPlaced: true,
         })
       : [];
@@ -820,18 +900,88 @@ export async function pushMetadata(
         [`${locale}/${file}`, placementId] as [string, string],
     ),
   ]);
-  for (const { locale, placementGroup, order } of reorders) {
-    const localizationId =
-      locales.find((item) => item.locale === locale)?.versionLocalizationId ??
-      createdIds.get(locale) ??
-      "";
-    await orderPlacements(
-      client,
-      localizationId,
-      placementGroup,
-      order.map((file) => placementIds.get(`${locale}/${file}`) ?? ""),
-    );
+  await writeOrder(client, changes, placementIds);
+  return uploaded;
+}
+
+/**
+ * Compares a folder from `metadata pull` with App Store Connect and applies
+ * only the differences: fields, copyright, new locales and files not yet
+ * placed. With `syncScreenshots`, also removes placements the folder does
+ * not have and reorders to the folder's order. The lint runs first and stops
+ * the push on errors unless `ignoreLint`. With `dryRun`, prints the plan.
+ */
+export async function pushMetadata(
+  client: AscClient,
+  input: z.output<typeof pushInput>,
+  dependencies: LintDependencies,
+) {
+  const folder = await readFolder(input.dir);
+  const lint = await lintListing(folder, input, dependencies);
+  if (!input.ignoreLint) refuseLintErrors(lint);
+
+  const version = await pickVersion(
+    client,
+    input.appId,
+    input.platform,
+    input.versionId,
+  );
+  const appInfo = await pickAppInfo(client, input.appId);
+  const remote = await readListing(client, version.id, appInfo.id);
+  const { copyright, locales } = compareListing(folder, remote);
+  refuseUnnamedLocales(locales);
+
+  const target: UploadTarget = {
+    localizationType: "appStoreVersionLocalizations",
+    relationship: "appStoreVersionLocalization",
+    feature: "APP_STORE_VERSIONS",
+    label: `Version ${version.version}`,
+    localesCommand: "metadata",
+    localizations: locales.map(({ locale, versionLocalizationId }) => ({
+      locale,
+      id: versionLocalizationId ?? "",
+    })),
+  };
+  const existing = await readPlacements(client, locales);
+  const media = await planMedia(client, input, target, existing);
+  const reorders = input.syncScreenshots
+    ? planReorders(locales, existing, media)
+    : [];
+
+  const pending = { copyright, locales, media, reorders };
+  refuseClosedVersion(version, pending);
+  refuseClosedAppInfo(appInfo, locales);
+
+  const plan = showPlan(pending);
+  const base = {
+    action: "metadata-push",
+    version,
+    appInfo,
+    lint,
+    plan,
+    skipped: media.skipped.filter(
+      (path) => !path.endsWith(`/${METADATA_FILE}`),
+    ),
+  };
+  if (input.dryRun) {
+    return {
+      dryRun: true,
+      ...base,
+      changes: Boolean(copyright) || plan.locales.length > 0,
+    };
   }
+
+  const createdIds = await writeText(
+    client,
+    { versionId: version.id, appInfoId: appInfo.id },
+    pending,
+  );
+  const uploaded = await writeMedia(
+    client,
+    { appId: input.appId, target },
+    pending,
+    createdIds,
+  );
   return {
     dryRun: false,
     ...base,
@@ -844,7 +994,7 @@ export async function pushMetadata(
       changed: [...v, ...a].map(({ field }) => field),
     })),
     uploaded,
-    removed: removing,
+    removed: media.removing,
     reordered: reorders.map(({ locale, placementType, placementGroup }) => ({
       locale,
       placementType,

@@ -19,6 +19,7 @@ import {
   CERTIFICATE_TYPES,
   needsDevices,
   PROFILE_TYPES,
+  type ProfilePlan,
   requestCertificate,
   requestProfile,
 } from "./provisioning.ts";
@@ -147,6 +148,320 @@ interface ProfileState {
   status: "current" | "create" | "created";
 }
 
+/** A usable certificate with its contents and private key, decrypted. */
+interface SigningCertificate {
+  certificate: CertificateState;
+  certificateDer: Uint8Array;
+  privateKeyPem: Uint8Array;
+}
+
+/** A profile a sync keeps: its name at Apple and its directory in the store. */
+interface ProfileTarget {
+  identifier: string;
+  type: string;
+  name: string;
+  directory: string;
+}
+
+/** What makes a stored profile usable: its certificate and the time it must outlast. */
+interface ProfileNeeds {
+  certificate: CertificateState | undefined;
+  threshold: number;
+}
+
+/** The open store and the passphrase that encrypts its files. */
+interface StoreAccess {
+  store: SigningStore;
+  passphrase: string;
+}
+
+const expiresAfter = (expiration: string | undefined, time: number) =>
+  expiration !== undefined && Date.parse(expiration) > time;
+
+/** Where the store keeps a certificate and its private key. */
+const certificatePaths = (type: string, id: string) => ({
+  cer: `certs/${type}/${id}.cer.enc`,
+  key: `certs/${type}/${id}.key.enc`,
+});
+
+/**
+ * The stored certificate that expires last, if Apple still has it, and in
+ * `removed` the files of those that have expired or that Apple no longer has.
+ */
+async function findStoredCertificate(
+  client: AscClient,
+  store: SigningStore,
+  type: string,
+  { now, threshold }: { now: number; threshold: number },
+) {
+  const removed: string[] = [];
+  const stored = await store.list(`certs/${type}`);
+  let certificate: CertificateState | undefined;
+  for (const path of stored.filter((item) => item.endsWith(".cer.enc"))) {
+    const id = fileName(path).replace(/\.cer\.enc$/, "");
+    const { key } = certificatePaths(type, id);
+    const found = await readOrGone(() =>
+      client.get<Single<{ expirationDate?: string }>>(`/v1/certificates/${id}`),
+    );
+    const expiration = found?.data.attributes?.expirationDate;
+    if (!found || (expiration && Date.parse(expiration) <= now)) {
+      removed.push(path, key);
+      continue;
+    }
+    if (
+      stored.includes(key) &&
+      expiresAfter(expiration, threshold) &&
+      (!certificate?.expirationDate ||
+        Date.parse(expiration ?? "") > Date.parse(certificate.expirationDate))
+    ) {
+      certificate = { id, type, expirationDate: expiration, status: "current" };
+    }
+  }
+  return { certificate, removed };
+}
+
+async function loadStoredCertificate(
+  { store, passphrase }: StoreAccess,
+  certificate: CertificateState,
+): Promise<SigningCertificate> {
+  const { cer, key } = certificatePaths(certificate.type, certificate.id);
+  const certificateDer = await decryptFile(
+    passphrase,
+    cer,
+    await store.read(cer),
+  );
+  const privateKeyPem = await decryptFile(
+    passphrase,
+    key,
+    await store.read(key),
+  );
+  return { certificate, certificateDer, privateKeyPem };
+}
+
+/** Creates a certificate on App Store Connect and saves it to the store at once. */
+async function createStoredCertificate(
+  client: AscClient,
+  { store, passphrase }: StoreAccess,
+  { type, commonName }: { type: string; commonName: string },
+): Promise<SigningCertificate> {
+  const issued = await requestCertificate(client, type, commonName);
+  const certificate: CertificateState = {
+    id: issued.certificate.id,
+    type,
+    expirationDate: issued.certificate.expirationDate,
+    status: "created",
+  };
+  const certificateDer = issued.content();
+  const privateKeyPem = new TextEncoder().encode(issued.privateKeyPem);
+  const { cer, key } = certificatePaths(type, certificate.id);
+  await store.write(cer, await encryptFile(passphrase, cer, certificateDer));
+  await store.write(key, await encryptFile(passphrase, key, privateKeyPem));
+  // Kept right away: without the store, the new private key is lost.
+  await saveStore(store, `Add ${type} certificate`, [
+    `certificate ${certificate.id}`,
+  ]);
+  return { certificate, certificateDer, privateKeyPem };
+}
+
+/**
+ * The first stored profile that is active, not expiring and signed by the
+ * certificate, with its path, and in `removed` the paths of all the others.
+ * None is usable with a certificate that was just created.
+ */
+async function findStoredProfile(
+  client: AscClient,
+  store: SigningStore,
+  { identifier, type, name, directory }: ProfileTarget,
+  { certificate, threshold }: ProfileNeeds,
+) {
+  const removed: string[] = [];
+  let current: { profile: ProfileState; path: string } | undefined;
+  for (const path of await store.list(directory)) {
+    const id = fileName(path).replace(/\.mobileprovision\.enc$/, "");
+    const found = await readOrGone(() =>
+      client.get<
+        Single<{
+          name?: string;
+          profileState?: string;
+          expirationDate?: string;
+          uuid?: string;
+        }>
+      >(`/v1/profiles/${id}`, {
+        include: ["certificates"],
+        "fields[profiles]": [
+          "name",
+          "profileState",
+          "expirationDate",
+          "uuid",
+          "certificates",
+        ],
+        "limit[certificates]": 50,
+      }),
+    );
+    const attributes = found?.data.attributes;
+    const signedBy = linkages(found?.data.relationships?.certificates);
+    if (
+      !current &&
+      certificate?.status === "current" &&
+      attributes?.profileState === "ACTIVE" &&
+      expiresAfter(attributes.expirationDate, threshold) &&
+      signedBy.some((link) => link.id === certificate.id)
+    ) {
+      const profile: ProfileState = {
+        identifier,
+        type,
+        id,
+        name: attributes.name ?? name,
+        uuid: attributes.uuid,
+        expirationDate: attributes.expirationDate,
+        status: "current",
+      };
+      current = { profile, path };
+    } else {
+      removed.push(path);
+    }
+  }
+  return { current, removed };
+}
+
+/** Apple's ID for a registered bundle identifier. */
+async function findBundleId(client: AscClient, identifier: string) {
+  const bundle = await client.get<Collection<{ identifier?: string }>>(
+    "/v1/bundleIds",
+    { "filter[identifier]": identifier, limit: 200 },
+  );
+  const bundleId = bundle.data.find(
+    (item) => item.attributes?.identifier === identifier,
+  );
+  if (!bundleId) {
+    throw new NotFoundError(
+      `${identifier} is not a registered bundle ID; register it with bundle-ids create.`,
+    );
+  }
+  return bundleId.id;
+}
+
+/** The enabled devices for a profile type that names devices; none for others. */
+async function profileDevices(client: AscClient, type: string) {
+  if (!needsDevices(type)) return [];
+  const enabled = await client.get<Collection<unknown>>("/v1/devices", {
+    "filter[status]": "ENABLED",
+    "filter[platform]": type.startsWith("MAC_") ? "MAC_OS" : "IOS",
+    limit: 200,
+  });
+  return enabled.data.map((device) => device.id);
+}
+
+/** Requests a profile, first deleting the old ones with exactly its name. */
+async function replaceProfile(client: AscClient, plan: ProfilePlan) {
+  const { name } = plan;
+  // Apple refuses a second profile with the same name: replace ours.
+  // Unverified: whether the filter is exact, and an app's profile name
+  // starts its extensions' names, so compare it before deleting.
+  const named = await client.get<Collection<{ name?: string }>>(
+    "/v1/profiles",
+    { "filter[name]": name, "fields[profiles]": ["name"], limit: 200 },
+  );
+  const deleted: string[] = [];
+  try {
+    for (const old of named.data) {
+      if (old.attributes?.name !== name) continue;
+      await client.delete(`/v1/profiles/${old.id}`);
+      deleted.push(old.id);
+    }
+    return await requestProfile(client, plan);
+  } catch (error) {
+    if (deleted.length === 0) throw error;
+    throw new UploadIncompleteError(
+      `The old profile ${name} (${deleted.join(", ")}) was already deleted and has no replacement yet; run signing sync again to create it.`,
+      { cause: error },
+    );
+  }
+}
+
+/** Creates a profile and writes it to the store, which the caller saves. */
+async function createStoredProfile(
+  client: AscClient,
+  { store, passphrase }: StoreAccess,
+  { identifier, type, name, directory }: ProfileTarget,
+  certificateId: string,
+) {
+  const bundleId = await findBundleId(client, identifier);
+  const devices = await profileDevices(client, type);
+  const issued = await replaceProfile(client, {
+    name,
+    type,
+    bundleId,
+    certificates: [certificateId],
+    devices,
+  });
+  const content = issued.content();
+  const path = `${directory}/${issued.profile.id}.mobileprovision.enc`;
+  await store.write(path, await encryptFile(passphrase, path, content));
+  const profile: ProfileState = {
+    identifier,
+    type,
+    id: issued.profile.id,
+    name,
+    uuid: issued.profile.uuid,
+    expirationDate: issued.profile.expirationDate,
+    status: "created",
+  };
+  return { profile, content };
+}
+
+/**
+ * Finds or creates the profile of each --bundle-id; with `dryRun` it creates
+ * none and with --readonly it fails instead. `files` are the decrypted
+ * profiles and `removed` is what the store no longer needs.
+ */
+async function syncProfiles(
+  client: AscClient,
+  access: StoreAccess,
+  input: z.output<typeof syncSigningInput>,
+  needs: ProfileNeeds,
+) {
+  const { store, passphrase } = access;
+  const profiles: ProfileState[] = [];
+  const files: { identifier: string; content: Uint8Array }[] = [];
+  const removed: string[] = [];
+  for (const identifier of input.bundleId ?? []) {
+    const type = input.profileType as string;
+    const name = `asc ${type} ${identifier}`;
+    const directory = `profiles/${type}/${identifier}`;
+    const target = { identifier, type, name, directory };
+    const stored = await findStoredProfile(client, store, target, needs);
+    removed.push(...stored.removed);
+    if (stored.current) {
+      const { profile, path } = stored.current;
+      profiles.push(profile);
+      files.push({
+        identifier,
+        content: await decryptFile(passphrase, path, await store.read(path)),
+      });
+      continue;
+    }
+    if (input.readonly) {
+      throw new InvalidInputError(
+        `The signing store has no usable ${type} profile for ${identifier}. Run signing sync without --readonly where creating one is allowed. Nothing was changed.`,
+      );
+    }
+    if (input.dryRun || !needs.certificate) {
+      profiles.push({ identifier, type, name, status: "create" });
+      continue;
+    }
+    const { profile, content } = await createStoredProfile(
+      client,
+      access,
+      target,
+      needs.certificate.id,
+    );
+    profiles.push(profile);
+    files.push({ identifier, content });
+  }
+  return { profiles, files, removed };
+}
+
 /**
  * Makes the store hold a usable certificate of --type and, for each
  * --bundle-id, a usable --profile-type profile signed by it, creating or
@@ -166,8 +481,6 @@ export async function syncSigning(
   const write = !input.dryRun && !input.readonly;
   const now = Date.now();
   const threshold = now + input.renewWithinDays * 86_400_000;
-  const usable = (expiration: string | undefined) =>
-    expiration !== undefined && Date.parse(expiration) > threshold;
 
   return provisioning(async () => {
     const store = await openGitStore({
@@ -175,234 +488,29 @@ export async function syncSigning(
       branch: input.branch,
     });
     try {
-      const removed: string[] = [];
-      const created: string[] = [];
-      const certDir = `certs/${input.type}`;
-      const stored = await store.list(certDir);
-
-      // The stored certificate that expires last, if Apple still has it.
-      let certificate: CertificateState | undefined;
-      let privateKeyPem: Uint8Array | undefined;
-      let certificateDer: Uint8Array | undefined;
-      for (const path of stored.filter((item) => item.endsWith(".cer.enc"))) {
-        const id = fileName(path).replace(/\.cer\.enc$/, "");
-        const keyPath = `${certDir}/${id}.key.enc`;
-        const found = await readOrGone(() =>
-          client.get<Single<{ expirationDate?: string }>>(
-            `/v1/certificates/${id}`,
-          ),
-        );
-        const expiration = found?.data.attributes?.expirationDate;
-        if (!found || (expiration && Date.parse(expiration) <= now)) {
-          removed.push(path, keyPath);
-          continue;
-        }
-        if (
-          stored.includes(keyPath) &&
-          usable(expiration) &&
-          (!certificate?.expirationDate ||
-            Date.parse(expiration ?? "") >
-              Date.parse(certificate.expirationDate))
-        ) {
-          certificate = {
-            id,
-            type: input.type,
-            expirationDate: expiration,
-            status: "current",
-          };
-        }
-      }
-      if (certificate) {
-        certificateDer = await decryptFile(
-          passphrase,
-          `${certDir}/${certificate.id}.cer.enc`,
-          await store.read(`${certDir}/${certificate.id}.cer.enc`),
-        );
-        privateKeyPem = await decryptFile(
-          passphrase,
-          `${certDir}/${certificate.id}.key.enc`,
-          await store.read(`${certDir}/${certificate.id}.key.enc`),
-        );
+      const access = { store, passphrase };
+      const stored = await findStoredCertificate(client, store, input.type, {
+        now,
+        threshold,
+      });
+      let signing: SigningCertificate | undefined;
+      if (stored.certificate) {
+        signing = await loadStoredCertificate(access, stored.certificate);
       } else if (input.readonly) {
         throw new InvalidInputError(
           `The signing store has no ${input.type} certificate valid for more than ${input.renewWithinDays} days. Run signing sync without --readonly where creating one is allowed. Nothing was changed.`,
         );
       } else if (write) {
-        const issued = await requestCertificate(
-          client,
-          input.type,
-          input.commonName,
-        );
-        certificate = {
-          id: issued.certificate.id,
-          type: input.type,
-          expirationDate: issued.certificate.expirationDate,
-          status: "created",
-        };
-        created.push(`certificate ${certificate.id}`);
-        certificateDer = issued.content();
-        privateKeyPem = new TextEncoder().encode(issued.privateKeyPem);
-        await store.write(
-          `${certDir}/${certificate.id}.cer.enc`,
-          await encryptFile(
-            passphrase,
-            `${certDir}/${certificate.id}.cer.enc`,
-            certificateDer,
-          ),
-        );
-        await store.write(
-          `${certDir}/${certificate.id}.key.enc`,
-          await encryptFile(
-            passphrase,
-            `${certDir}/${certificate.id}.key.enc`,
-            privateKeyPem,
-          ),
-        );
-        // Kept right away: without the store, the new private key is lost.
-        await saveStore(store, `Add ${input.type} certificate`, created);
+        signing = await createStoredCertificate(client, access, input);
       }
+      const certificate = signing?.certificate;
 
-      const profiles: ProfileState[] = [];
-      const profileFiles: { identifier: string; content: Uint8Array }[] = [];
-      for (const identifier of input.bundleId ?? []) {
-        const type = input.profileType as string;
-        const name = `asc ${type} ${identifier}`;
-        const directory = `profiles/${type}/${identifier}`;
-        const paths = await store.list(directory);
-        let current: ProfileState | undefined;
-        let currentPath: string | undefined;
-        for (const path of paths) {
-          const id = fileName(path).replace(/\.mobileprovision\.enc$/, "");
-          const found = await readOrGone(() =>
-            client.get<
-              Single<{
-                name?: string;
-                profileState?: string;
-                expirationDate?: string;
-                uuid?: string;
-              }>
-            >(`/v1/profiles/${id}`, {
-              include: ["certificates"],
-              "fields[profiles]": [
-                "name",
-                "profileState",
-                "expirationDate",
-                "uuid",
-                "certificates",
-              ],
-              "limit[certificates]": 50,
-            }),
-          );
-          const attributes = found?.data.attributes;
-          const signedBy = linkages(found?.data.relationships?.certificates);
-          if (
-            !current &&
-            certificate?.status === "current" &&
-            attributes?.profileState === "ACTIVE" &&
-            usable(attributes.expirationDate) &&
-            signedBy.some((link) => link.id === certificate?.id)
-          ) {
-            current = {
-              identifier,
-              type,
-              id,
-              name: attributes.name ?? name,
-              uuid: attributes.uuid,
-              expirationDate: attributes.expirationDate,
-              status: "current",
-            };
-            currentPath = path;
-          } else {
-            removed.push(path);
-          }
-        }
-        if (current && currentPath) {
-          profiles.push(current);
-          profileFiles.push({
-            identifier,
-            content: await decryptFile(
-              passphrase,
-              currentPath,
-              await store.read(currentPath),
-            ),
-          });
-          continue;
-        }
-        if (input.readonly) {
-          throw new InvalidInputError(
-            `The signing store has no usable ${type} profile for ${identifier}. Run signing sync without --readonly where creating one is allowed. Nothing was changed.`,
-          );
-        }
-        if (!write || !certificate) {
-          profiles.push({ identifier, type, name, status: "create" });
-          continue;
-        }
-        const bundle = await client.get<Collection<{ identifier?: string }>>(
-          "/v1/bundleIds",
-          { "filter[identifier]": identifier, limit: 200 },
-        );
-        const bundleId = bundle.data.find(
-          (item) => item.attributes?.identifier === identifier,
-        );
-        if (!bundleId) {
-          throw new NotFoundError(
-            `${identifier} is not a registered bundle ID; register it with bundle-ids create.`,
-          );
-        }
-        let devices: string[] = [];
-        if (needsDevices(type)) {
-          const enabled = await client.get<Collection<unknown>>("/v1/devices", {
-            "filter[status]": "ENABLED",
-            "filter[platform]": type.startsWith("MAC_") ? "MAC_OS" : "IOS",
-            limit: 200,
-          });
-          devices = enabled.data.map((device) => device.id);
-        }
-        // Apple refuses a second profile with the same name: replace ours.
-        // Unverified: whether the filter is exact, and an app's profile name
-        // starts its extensions' names, so compare it before deleting.
-        const named = await client.get<Collection<{ name?: string }>>(
-          "/v1/profiles",
-          { "filter[name]": name, "fields[profiles]": ["name"], limit: 200 },
-        );
-        const deleted: string[] = [];
-        let issued: Awaited<ReturnType<typeof requestProfile>>;
-        try {
-          for (const old of named.data) {
-            if (old.attributes?.name !== name) continue;
-            await client.delete(`/v1/profiles/${old.id}`);
-            deleted.push(old.id);
-          }
-          issued = await requestProfile(client, {
-            name,
-            type,
-            bundleId: bundleId.id,
-            certificates: [certificate.id],
-            devices,
-          });
-        } catch (error) {
-          if (deleted.length === 0) throw error;
-          throw new UploadIncompleteError(
-            `The old profile ${name} (${deleted.join(", ")}) was already deleted and has no replacement yet; run signing sync again to create it.`,
-            { cause: error },
-          );
-        }
-        const content = issued.content();
-        const path = `${directory}/${issued.profile.id}.mobileprovision.enc`;
-        await store.write(path, await encryptFile(passphrase, path, content));
-        created.push(`profile ${issued.profile.id}`);
-        profiles.push({
-          identifier,
-          type,
-          id: issued.profile.id,
-          name,
-          uuid: issued.profile.uuid,
-          expirationDate: issued.profile.expirationDate,
-          status: "created",
-        });
-        profileFiles.push({ identifier, content });
-      }
+      const synced = await syncProfiles(client, access, input, {
+        certificate,
+        threshold,
+      });
 
+      const removed = [...stored.removed, ...synced.removed];
       const result = {
         action: "signing-sync",
         readonly: input.readonly,
@@ -410,7 +518,7 @@ export async function syncSigning(
           type: input.type,
           status: "create" as const,
         },
-        profiles,
+        profiles: synced.profiles,
         removedFromStore: [...new Set(removed)],
       };
       if (input.dryRun) {
@@ -419,6 +527,14 @@ export async function syncSigning(
 
       let committed = false;
       if (write) {
+        const created = [
+          ...(certificate?.status === "created"
+            ? [`certificate ${certificate.id}`]
+            : []),
+          ...synced.profiles
+            .filter((profile) => profile.status === "created")
+            .map((profile) => `profile ${profile.id}`),
+        ];
         for (const path of removed) await store.remove(path);
         committed =
           (await saveStore(
@@ -430,10 +546,10 @@ export async function syncSigning(
 
       const files = await writeOutputs(input.outDir, {
         certificate,
-        certificateDer,
-        privateKeyPem,
+        certificateDer: signing?.certificateDer,
+        privateKeyPem: signing?.privateKeyPem,
         profileType: input.profileType,
-        profileFiles,
+        profileFiles: synced.files,
       });
       return { dryRun: false, ...result, committed, files };
     } finally {

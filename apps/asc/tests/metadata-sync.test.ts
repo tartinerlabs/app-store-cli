@@ -230,6 +230,58 @@ function listingClient({
   return { client, get, post };
 }
 
+/** listingClient, whose version also has fr-FR (VL2, with the `french` screenshots) and whose app info also has ja (IL2). */
+function severalLocalesClient({
+  french = [],
+  ...setup
+}: Setup & { french?: { id: string; fileName: string }[] } = {}) {
+  const mocked = listingClient(setup);
+  const answer = mocked.get.getMockImplementation();
+  mocked.get.mockImplementation(async (path) => {
+    if (path === "/v1/appStoreVersionLocalizations/VL2/placements") {
+      return {
+        data: french.map(({ id }) => ({
+          type: "appAssetLibraryPlacements",
+          id,
+          attributes: {
+            placementType: "APP_SCREENSHOT",
+            placementGroup: "IPHONE_67",
+          },
+          relationships: {
+            image: { data: { type: "appAssetLibraryImages", id: `I${id}` } },
+          },
+        })),
+        included: french.map(({ id, fileName }) => ({
+          type: "appAssetLibraryImages",
+          id: `I${id}`,
+          attributes: { fileName },
+        })),
+      };
+    }
+    const body = (await answer?.(path)) as { data: unknown[] };
+    if (path === "/v1/appStoreVersions/V1/appStoreVersionLocalizations") {
+      body.data.push({
+        type: "appStoreVersionLocalizations",
+        id: "VL2",
+        attributes: { locale: "fr-FR", description: "Un jeu." },
+      });
+    }
+    if (path === "/v1/appInfos/AI1/appInfoLocalizations") {
+      body.data.push({
+        type: "appInfoLocalizations",
+        id: "IL2",
+        attributes: { locale: "ja", name: "パズラー" },
+      });
+    }
+    return body;
+  });
+  return mocked;
+}
+
+/** Each request a mocked write method was given, in order. */
+const sent = (method: unknown) =>
+  (method as { mock: { calls: unknown[][] } }).mock.calls;
+
 async function writeListing(
   fields: Record<string, unknown>,
   copyright = "2026 Example Ltd",
@@ -482,6 +534,399 @@ describe("metadata push", () => {
     });
   });
 
+  it("creates a new locale and places its screenshots on the localization it just created", async () => {
+    await writeListing(
+      {
+        "en-US": {},
+        "fr-FR": { name: "Puzzleur", subtitle: "", description: "Un jeu." },
+      },
+      "2025 Example Ltd",
+      ["fr-FR/IPHONE_67-01-accueil.png"],
+    );
+    const { client, get } = listingClient();
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check", "--sync-screenshots"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    const [
+      versionLocalization,
+      appInfoLocalization,
+      image,
+      placement,
+      ...rest
+    ] = sent(client.post);
+    expect(versionLocalization).toEqual([
+      "/v1/appStoreVersionLocalizations",
+      {
+        data: {
+          type: "appStoreVersionLocalizations",
+          attributes: { locale: "fr-FR", description: "Un jeu." },
+          relationships: {
+            appStoreVersion: { data: { type: "appStoreVersions", id: "V1" } },
+          },
+        },
+      },
+    ]);
+    expect(appInfoLocalization).toEqual([
+      "/v1/appInfoLocalizations",
+      {
+        data: {
+          type: "appInfoLocalizations",
+          attributes: { locale: "fr-FR", name: "Puzzleur" },
+          relationships: {
+            appInfo: { data: { type: "appInfos", id: "AI1" } },
+          },
+        },
+      },
+    ]);
+    expect(image?.[0]).toBe("/v1/appAssetLibraryImages");
+    expect(placement).toEqual([
+      "/v1/appAssetLibraryPlacements",
+      {
+        data: {
+          type: "appAssetLibraryPlacements",
+          attributes: {
+            placementType: "APP_SCREENSHOT",
+            placementGroup: "IPHONE_67",
+          },
+          relationships: {
+            image: { data: { type: "appAssetLibraryImages", id: "IMG3" } },
+            appStoreVersionLocalization: {
+              data: { type: "appStoreVersionLocalizations", id: "NEW1" },
+            },
+          },
+        },
+      },
+    ]);
+    expect(rest).toEqual([]);
+    // Only the image's commit: nothing in en-US differs.
+    expect(sent(client.patch).map(([path]) => path)).toEqual([
+      "/v1/appAssetLibraryImages/IMG3",
+    ]);
+    expect(client.delete).not.toHaveBeenCalled();
+    // A locale without a localization has no placements to read.
+    expect(
+      get.mock.calls.filter(([path]) => path.endsWith("/placements")),
+    ).toHaveLength(1);
+    expect(result.json()).toMatchObject({
+      dryRun: false,
+      locales: [
+        { locale: "fr-FR", created: true, changed: ["description", "name"] },
+      ],
+      uploaded: [
+        {
+          locale: "fr-FR",
+          file: "IPHONE_67-01-accueil.png",
+          placementId: "NEW4",
+        },
+      ],
+      removed: [],
+      reordered: [],
+    });
+  });
+
+  it("creates only the localization a locale is missing", async () => {
+    await writeListing(
+      { "fr-FR": { name: "Puzzleur", description: "Un beau jeu." }, ja: {} },
+      "2025 Example Ltd",
+      ["ja/IPHONE_67-01-home.png"],
+    );
+    const { client } = severalLocalesClient();
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(sent(client.patch)[0]).toEqual([
+      "/v1/appStoreVersionLocalizations/VL2",
+      {
+        data: {
+          type: "appStoreVersionLocalizations",
+          id: "VL2",
+          attributes: { description: "Un beau jeu." },
+        },
+      },
+    ]);
+    expect(sent(client.post).slice(0, 2)).toEqual([
+      [
+        "/v1/appInfoLocalizations",
+        {
+          data: {
+            type: "appInfoLocalizations",
+            attributes: { locale: "fr-FR", name: "Puzzleur" },
+            relationships: {
+              appInfo: { data: { type: "appInfos", id: "AI1" } },
+            },
+          },
+        },
+      ],
+      [
+        "/v1/appStoreVersionLocalizations",
+        {
+          data: {
+            type: "appStoreVersionLocalizations",
+            attributes: { locale: "ja" },
+            relationships: {
+              appStoreVersion: { data: { type: "appStoreVersions", id: "V1" } },
+            },
+          },
+        },
+      ],
+    ]);
+    const { plan, locales } = result.json();
+    expect(plan.locales[0]).not.toHaveProperty("createVersionLocalization");
+    expect(plan.locales[0].createAppInfoLocalization).toBe(true);
+    expect(plan.locales[1].createVersionLocalization).toBe(true);
+    expect(plan.locales[1]).not.toHaveProperty("createAppInfoLocalization");
+    expect(locales).toEqual([
+      { locale: "fr-FR", created: false, changed: ["description", "name"] },
+      { locale: "ja", created: true, changed: [] },
+    ]);
+  });
+
+  it("writes the copyright, then each locale's version and app info fields", async () => {
+    await writeListing({
+      "en-US": { description: "A better puzzle game.", subtitle: null },
+    });
+    const { client } = listingClient();
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(sent(client.patch)).toEqual([
+      [
+        "/v1/appStoreVersions/V1",
+        {
+          data: {
+            type: "appStoreVersions",
+            id: "V1",
+            attributes: { copyright: "2026 Example Ltd" },
+          },
+        },
+      ],
+      [
+        "/v1/appStoreVersionLocalizations/VL1",
+        {
+          data: {
+            type: "appStoreVersionLocalizations",
+            id: "VL1",
+            attributes: { description: "A better puzzle game." },
+          },
+        },
+      ],
+      [
+        "/v1/appInfoLocalizations/IL1",
+        {
+          data: {
+            type: "appInfoLocalizations",
+            id: "IL1",
+            attributes: { subtitle: null },
+          },
+        },
+      ],
+    ]);
+    expect(client.post).not.toHaveBeenCalled();
+    expect(result.json()).toMatchObject({
+      copyright: "2026 Example Ltd",
+      plan: { copyright: { from: "2025 Example Ltd", to: "2026 Example Ltd" } },
+    });
+  });
+
+  it("writes nothing when the folder matches the listing", async () => {
+    await writeListing(
+      { "en-US": { description: "A puzzle game.", name: "Puzzler" } },
+      "2025 Example Ltd",
+      ["en-US/IPHONE_67-01-home.png"],
+    );
+    for (const extra of [["--dry-run"], []]) {
+      const { client } = listingClient({
+        placements: [
+          { id: "P1", group: "IPHONE_67", fileName: "home.png" },
+          { id: "P2", group: "IPHONE_67", fileName: "kept.png" },
+        ],
+      });
+      const result = await run(
+        ["metadata", "push", "123", dir, "--no-url-check", ...extra],
+        client,
+        options,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(client.patch).not.toHaveBeenCalled();
+      expect(client.post).not.toHaveBeenCalled();
+      expect(client.delete).not.toHaveBeenCalled();
+    }
+    const [dryRun, real] = vi
+      .mocked(console.log)
+      .mock.calls.map(([text]) => JSON.parse(text as string));
+    expect(dryRun).toMatchObject({ changes: false, plan: { locales: [] } });
+    expect(real).toMatchObject({ dryRun: false, locales: [], uploaded: [] });
+  });
+
+  it("reorders only the locales whose order differs from the folder's", async () => {
+    await writeListing({ "en-US": {}, "fr-FR": {} }, "2025 Example Ltd", [
+      "en-US/IPHONE_67-01-home.png",
+      "en-US/IPHONE_67-02-list.png",
+      "fr-FR/IPHONE_67-01-home.png",
+      "fr-FR/IPHONE_67-02-list.png",
+    ]);
+    for (const extra of [["--dry-run"], []]) {
+      vi.mocked(console.log).mockClear();
+      const { client, get } = severalLocalesClient({
+        placements: [
+          { id: "P1", group: "IPHONE_67", fileName: "home.png" },
+          { id: "P2", group: "IPHONE_67", fileName: "list.png" },
+        ],
+        french: [
+          { id: "P3", fileName: "list.png" },
+          { id: "P4", fileName: "home.png" },
+        ],
+      });
+      const result = await run(
+        [
+          "metadata",
+          "push",
+          "123",
+          dir,
+          "--no-url-check",
+          "--sync-screenshots",
+          ...extra,
+        ],
+        client,
+        options,
+      );
+      expect(result.exitCode).toBe(0);
+      const { plan, reordered } = result.json();
+      expect(plan.locales).toMatchObject([
+        {
+          locale: "fr-FR",
+          add: [],
+          remove: [],
+          reorder: [
+            {
+              placementGroup: "IPHONE_67",
+              order: ["IPHONE_67-01-home.png", "IPHONE_67-02-list.png"],
+            },
+          ],
+        },
+      ]);
+      if (extra.length > 0) {
+        expect(client.post).not.toHaveBeenCalled();
+        continue;
+      }
+      expect(reordered).toEqual([
+        {
+          locale: "fr-FR",
+          placementType: "APP_SCREENSHOT",
+          placementGroup: "IPHONE_67",
+        },
+      ]);
+      expect(sent(client.post)).toEqual([
+        [
+          "/v1/appAssetLibraryPlacementOrderingRequests",
+          {
+            data: {
+              type: "appAssetLibraryPlacementOrderingRequests",
+              attributes: { placementGroup: "IPHONE_67" },
+              relationships: {
+                orderedPlacements: {
+                  data: [
+                    { type: "appAssetLibraryPlacements", id: "P4" },
+                    { type: "appAssetLibraryPlacements", id: "P3" },
+                  ],
+                },
+                appStoreVersionLocalization: {
+                  data: { type: "appStoreVersionLocalizations", id: "VL2" },
+                },
+              },
+            },
+          },
+        ],
+      ]);
+      // Nothing is uploaded, so the asset library is not needed.
+      expect(get).not.toHaveBeenCalledWith("/v1/apps/123/assetLibrary");
+      expect(client.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not count what --sync-screenshots removes against a group's limit", async () => {
+    await writeListing({ "en-US": {} }, "2025 Example Ltd", [
+      "en-US/IPHONE_67-01-home.png",
+      "en-US/IPHONE_67-02-list.png",
+      "en-US/IPHONE_67-03-new.png",
+    ]);
+    const placements = ["home.png", "gone.png", "list.png"].map(
+      (fileName, index) => ({ id: `P${index}`, group: "IPHONE_67", fileName }),
+    );
+    const push = ["metadata", "push", "123", dir, "--no-url-check"];
+    const kept = listingClient({ placements });
+    const refused = await run(push, kept.client, options);
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain(
+      "has 3 APP_SCREENSHOT and the folder adds 1, past App Store Connect's limit of 3",
+    );
+    expect(kept.client.post).not.toHaveBeenCalled();
+    const synced = listingClient({ placements });
+    const result = await run(
+      [...push, "--sync-screenshots"],
+      synced.client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(sent(synced.client.delete)).toEqual([
+      ["/v1/appAssetLibraryPlacements/P1"],
+    ]);
+    expect(sent(synced.client.post).map(([path]) => path)).toEqual([
+      "/v1/appAssetLibraryImages",
+      "/v1/appAssetLibraryPlacements",
+    ]);
+    // Removing first keeps the group within Apple's limit throughout.
+    const [removed] = vi.mocked(synced.client.delete).mock.invocationCallOrder;
+    const [added] = vi.mocked(synced.client.post).mock.invocationCallOrder;
+    expect(removed).toBeLessThan(added ?? 0);
+
+    // Nothing is removed when every placement has its file, so the limit holds.
+    const full = listingClient({
+      placements: ["home.png", "list.png", "play.png"].map(
+        (fileName, index) => ({
+          id: `P${index}`,
+          group: "IPHONE_67",
+          fileName,
+        }),
+      ),
+    });
+    await writeListing({}, "2025 Example Ltd", ["en-US/IPHONE_67-04-play.png"]);
+    const over = await run(
+      [...push, "--sync-screenshots"],
+      full.client,
+      options,
+    );
+    expect(over.exitCode).toBe(1);
+    expect(over.stderr).toContain(
+      "has 3 APP_SCREENSHOT and the folder adds 1, past App Store Connect's limit of 3",
+    );
+    expect(full.client.delete).not.toHaveBeenCalled();
+    expect(full.client.post).not.toHaveBeenCalled();
+  });
+
+  it("keeps the copyright without a version.json and creates no empty locale", async () => {
+    await writeListing({ "en-US": {}, "fr-FR": {} });
+    await rm(join(dir, "version.json"));
+    const { client } = listingClient();
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(client.patch).not.toHaveBeenCalled();
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
   it("says to run the same push again when a file fails", async () => {
     await writeListing({ "en-US": {} }, "2025 Example Ltd", [
       "en-US/IPHONE_67-01-home.png",
@@ -547,6 +992,132 @@ describe("metadata push", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(result.stderr).toContain("en-US whatsNew");
+  });
+
+  it("names every change a version past review no longer takes", async () => {
+    await writeListing(
+      {
+        "en-US": {
+          promotionalText: "New season",
+          keywords: "puzzle",
+          subtitle: "Puzzles",
+        },
+        "fr-FR": { promotionalText: "Nouvelle saison" },
+      },
+      "2026 Example Ltd",
+      ["en-US/IPHONE_67-01-home.png"],
+    );
+    // The app info is closed too: the version's refusal comes first.
+    const { client } = listingClient({
+      versionState: "READY_FOR_DISTRIBUTION",
+      appInfoState: "READY_FOR_DISTRIBUTION",
+    });
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check", "--version-id", "V1"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "the folder also changes copyright, en-US keywords, fr-FR (new locale), screenshots and previews.",
+    );
+    expect(client.patch).not.toHaveBeenCalled();
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it("still pushes promotional text to a version past review", async () => {
+    await writeListing(
+      { "en-US": { promotionalText: "New season", name: "Puzzler" } },
+      "2025 Example Ltd",
+    );
+    const { client } = listingClient({
+      versionState: "READY_FOR_DISTRIBUTION",
+      appInfoState: "READY_FOR_DISTRIBUTION",
+    });
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check", "--version-id", "V1"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(sent(client.patch)).toEqual([
+      [
+        "/v1/appStoreVersionLocalizations/VL1",
+        {
+          data: {
+            type: "appStoreVersionLocalizations",
+            id: "VL1",
+            attributes: { promotionalText: "New season" },
+          },
+        },
+      ],
+    ]);
+  });
+
+  it("refuses app info fields when no app info can be edited", async () => {
+    await writeListing({
+      "en-US": { description: "A better puzzle game.", name: "Puzzler 2" },
+    });
+    for (const extra of [["--dry-run"], []]) {
+      const { client } = listingClient({
+        appInfoState: "READY_FOR_DISTRIBUTION",
+      });
+      const result = await run(
+        ["metadata", "push", "123", dir, "--no-url-check", ...extra],
+        client,
+        options,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(
+        "App info AI1 is READY_FOR_DISTRIBUTION, so its name",
+      );
+      expect(client.patch).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a new app info locale without a name before planning screenshots", async () => {
+    await writeListing({ "fr-FR": { subtitle: "Casse-tête" } });
+    const { client, get } = listingClient({
+      versionState: "READY_FOR_DISTRIBUTION",
+    });
+    const result = await run(
+      [
+        "metadata",
+        "push",
+        "123",
+        dir,
+        "--no-url-check",
+        "--version-id",
+        "V1",
+        "--dry-run",
+      ],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "fr-FR is a new app info locale, so its metadata.json needs a name.",
+    );
+    expect(get).not.toHaveBeenCalledWith(
+      "/v1/appAssetLibraryRefData",
+      expect.anything(),
+    );
+  });
+
+  it("pushes past lint errors with --ignore-lint", async () => {
+    await writeListing(
+      { "en-US": { description: "Lorem ipsum dolor." } },
+      "2025 Example Ltd",
+    );
+    const { client } = listingClient();
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check", "--ignore-lint"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.json().lint.errors).toBeGreaterThan(0);
+    expect(sent(client.patch)).toHaveLength(1);
   });
 
   it("rejects unknown fields in metadata.json", async () => {

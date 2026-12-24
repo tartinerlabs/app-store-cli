@@ -12,9 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AscClient } from "../src/asc/client.ts";
+import type { AscClient, AscQuery } from "../src/asc/client.ts";
 import * as storeModule from "../src/asc/store.ts";
-import { AscApiError } from "../src/utils/errors.ts";
+import { AscApiError, LocalCommandError } from "../src/utils/errors.ts";
+import { appleIncludes } from "./apple-includes.ts";
 import { mockClient, runCli } from "./team-harness.ts";
 
 // The real functions, taken before a test replaces encryptFile below.
@@ -29,7 +30,9 @@ async function run(args: string[], client: AscClient) {
 
 const PASSPHRASE = "correct horse battery staple";
 const FAST = { logN: 14, r: 8, p: 1 };
-const LATER = new Date(Date.now() + 300 * 86_400_000).toISOString();
+const inDays = (days: number) =>
+  new Date(Date.now() + days * 86_400_000).toISOString();
+const LATER = inDays(300);
 
 /** An empty bare repository as the store's remote. */
 async function bareRepository() {
@@ -47,6 +50,42 @@ function storeFiles(remote: string): string[] {
     .trim()
     .split("\n")
     .filter(Boolean);
+}
+
+/** The remote of a store that holds these files, each with its path as content. */
+async function storeWith(paths: string[]) {
+  const remote = await bareRepository();
+  const store = await openGitStore({ url: remote });
+  for (const path of paths) {
+    const content = new TextEncoder().encode(path);
+    await store.write(path, await encryptFile(PASSPHRASE, path, content, FAST));
+  }
+  await store.save("Fill the store");
+  await store.close();
+  return remote;
+}
+
+/** Logs the saves and closing of the stores a command opens; the save with this number fails. */
+function watchStore(failingSave = 0) {
+  const events: string[] = [];
+  let saves = 0;
+  vi.spyOn(storeModule, "openGitStore").mockImplementation(async (options) => {
+    const store = await openGitStore(options);
+    return {
+      ...store,
+      save: (message) => {
+        events.push(`save ${message}`);
+        return ++saves === failingSave
+          ? Promise.reject(new LocalCommandError("git push failed."))
+          : store.save(message);
+      },
+      close: () => {
+        events.push("close");
+        return store.close();
+      },
+    };
+  });
+  return events;
 }
 
 beforeEach(() => {
@@ -229,6 +268,71 @@ function appleWith(options: { profileCertificate?: string } = {}) {
     return Promise.reject(new Error(`unexpected GET ${path}`));
   }) as unknown as AscClient["get"];
 }
+
+const certificateFiles = (id: string) => [
+  `certs/DISTRIBUTION/${id}.cer.enc`,
+  `certs/DISTRIBUTION/${id}.key.enc`,
+];
+
+const profileFile = (id: string) =>
+  `profiles/IOS_APP_STORE/com.example.app/${id}.mobileprovision.enc`;
+
+/**
+ * Answers the reads a sync makes when Apple has only these certificates, by
+ * the date they expire, and these profiles, signed by CERT1 unless given.
+ */
+function appleHolding(
+  certificates: Record<string, string>,
+  profiles: Record<
+    string,
+    { state?: string; expires?: string; signedBy?: string }
+  > = {},
+) {
+  const apple = appleWith();
+  return vi.fn(
+    appleIncludes((path: string) => {
+      const [, kind, id = ""] = path.split("/").slice(1);
+      if (!id) return apple(path);
+      const expirationDate = certificates[id];
+      if (kind === "certificates" && expirationDate) {
+        return Promise.resolve({
+          data: { type: kind, id, attributes: { expirationDate } },
+        });
+      }
+      const profile = profiles[id];
+      if (kind === "profiles" && profile) {
+        return Promise.resolve({
+          data: {
+            type: kind,
+            id,
+            attributes: {
+              name: `Name of ${id}`,
+              profileState: profile.state ?? "ACTIVE",
+              uuid: `UUID of ${id}`,
+              expirationDate: profile.expires ?? LATER,
+            },
+            relationships: {
+              certificates: {
+                data: [
+                  { type: "certificates", id: profile.signedBy ?? "CERT1" },
+                ],
+              },
+            },
+          },
+        });
+      }
+      return Promise.reject(new AscApiError(404, {}));
+    }),
+  ) as unknown as AscClient["get"];
+}
+
+/** Creates CERT1 and PROF1, as Apple would. */
+const appleCreates = () =>
+  vi.fn((path: string) =>
+    Promise.resolve(
+      path === "/v1/certificates" ? certificateResponse : profileResponse,
+    ),
+  ) as unknown as AscClient["post"];
 
 const syncArgs = (remote: string, ...extra: string[]) => [
   "signing",
@@ -423,6 +527,463 @@ describe("signing sync", () => {
     expect(await sync([], refused)).not.toContain("already deleted");
     expect(await sync(["OLD"], refused)).not.toContain("already deleted");
   }, 30_000);
+
+  it("should use the certificate that expires last and drop dead ones", async () => {
+    const dead = [...certificateFiles("EXPIRED"), ...certificateFiles("GONE")];
+    const kept = [
+      ...certificateFiles("EARLY"),
+      ...certificateFiles("LONG"),
+      ...certificateFiles("MEDIUM"),
+      "certs/DISTRIBUTION/NOKEY.cer.enc",
+      ...certificateFiles("RENEW"),
+    ];
+    const remote = await storeWith([...dead, ...kept]);
+    const expirationDate = inDays(200);
+    const client = mockClient({
+      get: appleHolding({
+        EARLY: inDays(60),
+        EXPIRED: inDays(-1),
+        LONG: expirationDate,
+        MEDIUM: inDays(100),
+        NOKEY: LATER,
+        RENEW: inDays(10),
+      }),
+    });
+    const args = [
+      "signing",
+      "sync",
+      "--git-url",
+      remote,
+      "--type",
+      "DISTRIBUTION",
+    ];
+    const plan = {
+      action: "signing-sync",
+      certificate: {
+        id: "LONG",
+        type: "DISTRIBUTION",
+        expirationDate,
+        status: "current",
+      },
+      profiles: [],
+      removedFromStore: dead,
+    };
+
+    const dry = await run([...args, "--dry-run"], client);
+    expect(JSON.parse(dry.stdout)).toEqual({
+      dryRun: true,
+      readonly: false,
+      ...plan,
+    });
+    expect(storeFiles(remote)).toEqual([...dead, ...kept].sort());
+
+    // Read only, it names the dead files but leaves them in the store.
+    const out = await mkdtemp(join(tmpdir(), "asc-out-"));
+    const fetched = await run(
+      [...args, "--readonly", "--out-dir", out],
+      client,
+    );
+    expect(JSON.parse(fetched.stdout)).toMatchObject({
+      dryRun: false,
+      readonly: true,
+      ...plan,
+      committed: false,
+    });
+    expect(storeFiles(remote)).toEqual([...dead, ...kept].sort());
+    const [cer = "", key = ""] = certificateFiles("LONG");
+    expect(await readFile(join(out, "LONG.cer"), "utf8")).toBe(cer);
+    expect(await readFile(join(out, "LONG.key"), "utf8")).toBe(key);
+
+    const events = watchStore();
+    const done = await run(args, client);
+    expect(JSON.parse(done.stdout)).toEqual({
+      dryRun: false,
+      readonly: false,
+      ...plan,
+      committed: true,
+    });
+    expect(storeFiles(remote)).toEqual(kept);
+    expect(events).toEqual(["save Sync DISTRIBUTION signing", "close"]);
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.delete).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it("should keep the first usable profile and drop the others", async () => {
+    const dropped = ["EXPIRING", "GONE", "INVALID", "OTHER", "SPARE"];
+    const remote = await storeWith([
+      ...certificateFiles("CERT1"),
+      ...[...dropped, "READY"].map(profileFile),
+    ]);
+    const client = mockClient({
+      get: appleHolding(
+        { CERT1: LATER },
+        {
+          EXPIRING: { expires: inDays(10) },
+          INVALID: { state: "INVALID" },
+          OTHER: { signedBy: "CERT2" },
+          READY: {},
+          SPARE: {},
+        },
+      ),
+    });
+    const out = await mkdtemp(join(tmpdir(), "asc-out-"));
+    const result = await run(syncArgs(remote, "--out-dir", out), client);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      certificate: { id: "CERT1", status: "current" },
+      profiles: [
+        {
+          identifier: "com.example.app",
+          type: "IOS_APP_STORE",
+          id: "READY",
+          name: "Name of READY",
+          uuid: "UUID of READY",
+          expirationDate: LATER,
+          status: "current",
+        },
+      ],
+      removedFromStore: dropped.map(profileFile),
+      committed: true,
+    });
+    expect(storeFiles(remote)).toEqual([
+      ...certificateFiles("CERT1"),
+      profileFile("READY"),
+    ]);
+    expect(
+      await readFile(
+        join(out, "com.example.app.IOS_APP_STORE.mobileprovision"),
+        "utf8",
+      ),
+    ).toBe(profileFile("READY"));
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.delete).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it("should create a profile when none in the store is usable", async () => {
+    const stored = [
+      ...certificateFiles("CERT1"),
+      profileFile("GONE"),
+      profileFile("INVALID"),
+    ];
+    const remote = await storeWith(stored);
+    const name = "asc IOS_APP_STORE com.example.app";
+    const removedFromStore = [profileFile("GONE"), profileFile("INVALID")];
+    const client = mockClient({
+      get: appleHolding({ CERT1: LATER }, { INVALID: { state: "INVALID" } }),
+      post: appleCreates(),
+    });
+
+    for (const extra of [["--readonly"], ["--readonly", "--dry-run"]]) {
+      const refused = await run(syncArgs(remote, ...extra), client);
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr).toContain(
+        "[invalid_input] The signing store has no usable IOS_APP_STORE profile for com.example.app.",
+      );
+    }
+    const dry = await run(syncArgs(remote, "--dry-run"), client);
+    expect(JSON.parse(dry.stdout)).toMatchObject({
+      dryRun: true,
+      profiles: [
+        {
+          identifier: "com.example.app",
+          type: "IOS_APP_STORE",
+          name,
+          status: "create",
+        },
+      ],
+      removedFromStore,
+    });
+    expect(client.post).not.toHaveBeenCalled();
+    expect(storeFiles(remote)).toEqual(stored);
+
+    const result = await run(syncArgs(remote), client);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      certificate: { id: "CERT1", status: "current" },
+      profiles: [{ id: "PROF1", name, uuid: "UUID-1", status: "created" }],
+      removedFromStore,
+      committed: true,
+    });
+    expect(vi.mocked(client.post).mock.calls).toEqual([
+      [
+        "/v1/profiles",
+        {
+          data: {
+            type: "profiles",
+            attributes: { name, profileType: "IOS_APP_STORE" },
+            relationships: {
+              bundleId: { data: { type: "bundleIds", id: "B1" } },
+              certificates: { data: [{ type: "certificates", id: "CERT1" }] },
+            },
+          },
+        },
+      ],
+    ]);
+    expect(storeFiles(remote)).toEqual([
+      ...certificateFiles("CERT1"),
+      profileFile("PROF1"),
+    ]);
+  }, 30_000);
+
+  it("should put the enabled devices of its platform in a profile that needs them", async () => {
+    for (const [type, platform] of [
+      ["IOS_APP_ADHOC", "IOS"],
+      ["MAC_APP_DEVELOPMENT", "MAC_OS"],
+    ]) {
+      const apple = appleHolding({ CERT1: LATER });
+      const get = vi.fn((path: string, query?: AscQuery) =>
+        path === "/v1/devices"
+          ? Promise.resolve({
+              data: [
+                { type: "devices", id: "D1" },
+                { type: "devices", id: "D2" },
+              ],
+            })
+          : apple(path, query),
+      );
+      const client = mockClient({
+        get: get as unknown as AscClient["get"],
+        post: appleCreates(),
+      });
+      const args = syncArgs(await storeWith(certificateFiles("CERT1")));
+      const result = await run(
+        args.map((arg) => (arg === "IOS_APP_STORE" ? String(type) : arg)),
+        client,
+      );
+      expect(result.stderr).toBe("");
+      expect(get).toHaveBeenCalledWith("/v1/devices", {
+        "filter[status]": "ENABLED",
+        "filter[platform]": platform,
+        limit: 200,
+      });
+      expect(client.post).toHaveBeenCalledWith("/v1/profiles", {
+        data: expect.objectContaining({
+          attributes: {
+            name: `asc ${type} com.example.app`,
+            profileType: type,
+          },
+          relationships: expect.objectContaining({
+            devices: {
+              data: [
+                { type: "devices", id: "D1" },
+                { type: "devices", id: "D2" },
+              ],
+            },
+          }),
+        }),
+      });
+    }
+  }, 30_000);
+
+  it("should refuse a bundle ID that is not registered", async () => {
+    const stored = [...certificateFiles("CERT1"), profileFile("GONE")];
+    const remote = await storeWith(stored);
+    const client = mockClient({ get: appleHolding({ CERT1: LATER }) });
+    const result = await run(
+      // Apple answers its filter with com.example.app, which only starts it.
+      syncArgs(remote).map((arg) =>
+        arg === "com.example.app" ? "com.example" : arg,
+      ),
+      client,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "[not_found] com.example is not a registered bundle ID",
+    );
+    expect(client.get).toHaveBeenLastCalledWith("/v1/bundleIds", {
+      "filter[identifier]": "com.example",
+      limit: 200,
+    });
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.delete).not.toHaveBeenCalled();
+    expect(storeFiles(remote)).toEqual(stored);
+  }, 30_000);
+
+  it("should save a new certificate before it touches any profile", async () => {
+    const identifiers = ["com.example.app", "com.example.app.widget"];
+    const nameOf = (identifier: string) => `asc IOS_APP_STORE ${identifier}`;
+    const remote = await storeWith([profileFile("PROF1")]);
+    const events = watchStore();
+    const apple = appleWith();
+    const client = mockClient({
+      get: ((path: string, query?: AscQuery) => {
+        events.push(`get ${path}`);
+        if (path === "/v1/bundleIds") {
+          return Promise.resolve({
+            data: identifiers.map((identifier) => ({
+              type: "bundleIds",
+              id: `ID of ${identifier}`,
+              attributes: { identifier },
+            })),
+          });
+        }
+        if (path === "/v1/profiles") {
+          return Promise.resolve({
+            data: identifiers.map((identifier) => ({
+              type: "profiles",
+              id: `OLD-${identifier}`,
+              attributes: { name: nameOf(identifier) },
+            })),
+          });
+        }
+        return apple(path, query);
+      }) as AscClient["get"],
+      post: vi.fn((path: string, body: { data: { attributes: object } }) => {
+        events.push(`post ${path}`);
+        if (path === "/v1/certificates") {
+          return Promise.resolve(certificateResponse);
+        }
+        const { name } = body.data.attributes as { name: string };
+        const id = name.endsWith(".widget") ? "WIDGET" : "APP";
+        return Promise.resolve({ data: { ...profileResponse.data, id } });
+      }) as unknown as AscClient["post"],
+      delete: ((path: string) => {
+        events.push(`delete ${path}`);
+        return Promise.resolve();
+      }) as AscClient["delete"],
+    });
+    const result = await run(
+      syncArgs(remote, "--bundle-id", "com.example.app.widget"),
+      client,
+    );
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      certificate: { id: "CERT1", status: "created" },
+      profiles: [
+        { identifier: "com.example.app", id: "APP", status: "created" },
+        {
+          identifier: "com.example.app.widget",
+          id: "WIDGET",
+          status: "created",
+        },
+      ],
+      // Usable, but signed by a certificate that the store does not have.
+      removedFromStore: [profileFile("PROF1")],
+    });
+    expect(events).toEqual([
+      "post /v1/certificates",
+      "save Add DISTRIBUTION certificate",
+      "get /v1/profiles/PROF1",
+      "get /v1/bundleIds",
+      "get /v1/profiles",
+      "delete /v1/profiles/OLD-com.example.app",
+      "post /v1/profiles",
+      "get /v1/bundleIds",
+      "get /v1/profiles",
+      "delete /v1/profiles/OLD-com.example.app.widget",
+      "post /v1/profiles",
+      "save Sync DISTRIBUTION signing and IOS_APP_STORE profiles",
+      "close",
+    ]);
+    expect(storeFiles(remote)).toEqual([
+      ...certificateFiles("CERT1"),
+      "profiles/IOS_APP_STORE/com.example.app.widget/WIDGET.mobileprovision.enc",
+      profileFile("APP"),
+    ]);
+  }, 30_000);
+
+  it("should say what was created when the store cannot be saved", async () => {
+    const sync = async (stored: string[], failingSave: number) => {
+      const remote = await storeWith(stored);
+      const events = watchStore(failingSave);
+      const client = mockClient({
+        get: appleHolding({ CERT1: LATER }),
+        post: appleCreates(),
+      });
+      const result = await run(syncArgs(remote), client);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("[unavailable] git push failed.");
+      expect(events.at(-1)).toBe("close");
+      const posts = vi.mocked(client.post).mock.calls.map(([path]) => path);
+      return { posts, stderr: result.stderr };
+    };
+
+    const first = await sync([profileFile("GONE")], 1);
+    expect(first.stderr).toContain("Created certificate CERT1 on App Store");
+    expect(first.posts).toEqual(["/v1/certificates"]);
+
+    const second = await sync([profileFile("GONE")], 2);
+    expect(second.stderr).toContain(
+      "Created certificate CERT1, profile PROF1 on App Store",
+    );
+
+    const profile = await sync(certificateFiles("CERT1"), 1);
+    expect(profile.stderr).toContain("Created profile PROF1 on App Store");
+    expect(profile.posts).toEqual(["/v1/profiles"]);
+  }, 30_000);
+
+  it("should say that Apple needs a team key", async () => {
+    const forbidden = () => Promise.reject(new AscApiError(403, {}));
+    const events = watchStore();
+    const refused = await run(
+      syncArgs(await bareRepository()),
+      mockClient({ get: appleWith(), post: forbidden as AscClient["post"] }),
+    );
+    expect(refused.stderr).toContain("[permission]");
+    expect(refused.stderr).toContain("These need a team API key");
+    expect(events).toEqual(["close"]);
+
+    // The same after the old profile was deleted.
+    const apple = appleHolding({ CERT1: LATER });
+    const name = "asc IOS_APP_STORE com.example.app";
+    const partial = await run(
+      syncArgs(await storeWith(certificateFiles("CERT1"))),
+      mockClient({
+        get: ((path: string, query?: AscQuery) =>
+          path === "/v1/profiles"
+            ? Promise.resolve({
+                data: [{ type: "profiles", id: "OLD", attributes: { name } }],
+              })
+            : apple(path, query)) as AscClient["get"],
+        post: forbidden as AscClient["post"],
+        delete: (() => Promise.resolve()) as AscClient["delete"],
+      }),
+    );
+    expect(partial.stderr).toContain("[permission]");
+    expect(partial.stderr).toContain("These need a team API key");
+    expect(partial.stderr).toContain(
+      `The old profile ${name} (OLD) was already deleted`,
+    );
+    expect(events).toEqual(["close", "close"]);
+  }, 30_000);
+
+  it("should create and keep a certificate without a profile", async () => {
+    const remote = await bareRepository();
+    const result = await run(
+      ["signing", "sync", "--git-url", remote, "--type", "DISTRIBUTION"],
+      mockClient({ get: appleWith(), post: appleCreates() }),
+    );
+    expect(result.json()).toMatchObject({
+      certificate: { id: "CERT1", status: "created" },
+      profiles: [],
+      committed: true,
+    });
+    expect(storeFiles(remote)).toEqual(
+      expect.arrayContaining(certificateFiles("CERT1")),
+    );
+  }, 30_000);
+
+  it("should need --profile-type with --bundle-id, before anything else", async () => {
+    vi.stubEnv("ASC_SIGNING_PASSPHRASE", "");
+    const result = await run(
+      [
+        "signing",
+        "sync",
+        "--git-url",
+        "unused",
+        "--type",
+        "DISTRIBUTION",
+        "--bundle-id",
+        "com.example.app",
+      ],
+      mockClient(),
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "[invalid_input] Give --profile-type with --bundle-id.",
+    );
+  });
 
   it("should fail read only when the store has nothing usable", async () => {
     const remote = await bareRepository();
