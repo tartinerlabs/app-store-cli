@@ -2,6 +2,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as z from "zod";
 import type { AscClient } from "../asc/client.ts";
+import { provisioning } from "../asc/provisioning.ts";
 import {
   decryptFile,
   encryptFile,
@@ -18,7 +19,6 @@ import {
   CERTIFICATE_TYPES,
   needsDevices,
   PROFILE_TYPES,
-  provisioning,
   requestCertificate,
   requestProfile,
 } from "./provisioning.ts";
@@ -34,6 +34,7 @@ import {
 // printed or logged; decrypted files go only to the --out-dir the user names.
 
 const PASSPHRASE_ENV = "ASC_SIGNING_PASSPHRASE";
+
 const MIN_PASSPHRASE = 12;
 
 interface Linkage {
