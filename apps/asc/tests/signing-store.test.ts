@@ -13,9 +13,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { decryptFile, encryptFile, openGitStore } from "../src/asc/store.ts";
+import * as storeModule from "../src/asc/store.ts";
 import { AscApiError } from "../src/utils/errors.ts";
 import { mockClient, runCli } from "./team-harness.ts";
+
+// The real functions, taken before a test replaces encryptFile below.
+const { decryptFile, encryptFile, openGitStore } = storeModule;
 
 /** Clears the output after each run, so a test can read every run's own. */
 async function run(args: string[], client: AscClient) {
@@ -49,6 +52,14 @@ function storeFiles(remote: string): string[] {
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.stubEnv("ASC_SIGNING_PASSPHRASE", PASSPHRASE);
+  // The commands must leave the cost at its default, which takes most of the
+  // time here, so encrypt with the cheap one. Decrypting reads it from the file.
+  vi.spyOn(storeModule, "encryptFile").mockImplementation(
+    (passphrase, path, plaintext, params) => {
+      expect(params).toBeUndefined();
+      return encryptFile(passphrase, path, plaintext, FAST);
+    },
+  );
 });
 
 afterEach(() => {
@@ -71,6 +82,11 @@ describe("store encryption", () => {
     await expect(
       decryptFile("another passphrase", "certs/a.key.enc", sealed),
     ).rejects.toThrow("passphrase is wrong");
+  });
+
+  it("should write the format version and the default scrypt cost", async () => {
+    const sealed = await encryptFile(PASSPHRASE, "x", new Uint8Array([1]));
+    expect([...sealed.subarray(4, 8)]).toEqual([1, 17, 8, 1]);
   });
 
   it("should refuse an unknown version and tampered parameters", async () => {

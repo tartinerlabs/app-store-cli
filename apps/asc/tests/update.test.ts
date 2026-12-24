@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   copyFile,
+  link,
   mkdir,
   mkdtemp,
   realpath,
@@ -68,7 +69,10 @@ describe("asc update", () => {
       const bin = join(root, "bin");
       await mkdir(bin);
       await symlink(binary, join(bin, "asc"));
-      await copyFile(binary, join(bin, "copy"));
+      // A hard link has its own path, as a copy does, but macOS does not check it
+      // again as a new executable. Copy where the file system cannot link.
+      const copy = join(bin, "copy");
+      await link(binary, copy).catch(() => copyFile(binary, copy));
       const update = (name: string) =>
         spawnSync(join(bin, name), ["update", "--dry-run"], {
           cwd: root,

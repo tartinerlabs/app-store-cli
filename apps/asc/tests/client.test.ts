@@ -128,10 +128,13 @@ describe("createAscClient", () => {
       },
     });
     const { FetchSession } = Bun;
+    let requested: ConstructorParameters<typeof FetchSession>[0];
     vi.spyOn(Bun, "FetchSession").mockImplementation(((
       options: ConstructorParameters<typeof FetchSession>[0],
     ) => {
-      const session = new FetchSession(options);
+      requested = options;
+      // One second instead of the client's four, so the test waits less.
+      const session = new FetchSession({ keepAlive: { idleTimeout: 1 } });
       return {
         fetch: (_url: URL, init?: RequestInit) =>
           session.fetch(server.url, init),
@@ -144,12 +147,13 @@ describe("createAscClient", () => {
       const client = await createAscClient(key("TEAMKEY001", ISSUER));
       await client.post("/v1/apps", {});
       await client.post("/v1/apps", {});
-      await Bun.sleep(5000);
+      await Bun.sleep(1500);
       await client.patch("/v1/apps", {});
     } finally {
       vi.mocked(Bun.FetchSession).mockRestore();
       plain.mockRestore();
     }
+    expect(requested).toEqual({ keepAlive: { idleTimeout: 4 } });
     expect(ports).toHaveLength(3);
     expect(ports[1]).toBe(ports[0]);
     expect(ports[2]).not.toBe(ports[1]);
