@@ -161,16 +161,15 @@ export async function setMetadata(
     update[field] = input[field];
   }
   const changed = given.filter((field) => current[field] !== update[field]);
+  const base = {
+    action: "metadata",
+    version,
+    locale: input.locale,
+    current,
+    update,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "metadata",
-      version,
-      locale: input.locale,
-      current,
-      update,
-      changes: changed.length > 0,
-    };
+    return { dryRun: true, ...base, changes: changed.length > 0 };
   }
   if (changed.length > 0) {
     await client.patch(`/v1/appStoreVersionLocalizations/${existing.id}`, {
@@ -183,11 +182,5 @@ export async function setMetadata(
       },
     });
   }
-  return {
-    dryRun: false,
-    action: "metadata",
-    versionId: input.versionId,
-    locale: input.locale,
-    changed,
-  };
+  return { dryRun: false, ...base, versionId: input.versionId, changed };
 }

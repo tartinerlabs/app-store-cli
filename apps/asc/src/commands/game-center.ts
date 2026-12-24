@@ -621,14 +621,17 @@ async function createItem(
       `Game Center ${kind.label} ${duplicate.id} already has the vendor identifier ${String(request.attributes.vendorIdentifier)}.`,
     );
   }
+  const base = {
+    action: "create",
+    appId: request.appId,
+    owner: owner.group
+      ? { group: owner.group }
+      : { gameCenterDetailId: owner.detailId },
+  };
   if (request.dryRun) {
     return {
       dryRun: true,
-      action: "create",
-      appId: request.appId,
-      owner: owner.group
-        ? { group: owner.group }
-        : { gameCenterDetailId: owner.detailId },
+      ...base,
       [camel(kind.label)]: request.attributes,
       localization: request.locale ? { locale: request.locale, ...text } : null,
       existing: existing.total,
@@ -675,7 +678,7 @@ async function createItem(
   }
   return {
     dryRun: false,
-    action: "create",
+    ...base,
     [camel(kind.label)]: shapeItem(kind, created.data),
     localization,
   };
@@ -741,6 +744,12 @@ async function setItem(
     : {};
   const changes =
     Object.keys(attributes).length > 0 || Object.keys(textChanges).length > 0;
+  const localizationChange = {
+    current: localized?.current
+      ? pick(localized.current, Object.keys(text))
+      : null,
+    update: textChanges,
+  };
   if (request.dryRun) {
     return {
       dryRun: true,
@@ -753,10 +762,7 @@ async function setItem(
             newLocale: !localized.current,
             newVersion:
               localized.target.create && Object.keys(textChanges).length > 0,
-            current: localized.current
-              ? pick(localized.current, Object.keys(text))
-              : null,
-            update: textChanges,
+            ...localizationChange,
           }
         : null,
       changes,
@@ -803,9 +809,11 @@ async function setItem(
     dryRun: false,
     action: "set",
     id: request.id,
+    current: item,
+    update: attributes,
     attributes: Object.keys(attributes),
     newVersion,
-    localization,
+    localization: localization && { ...localization, ...localizationChange },
   };
 }
 
@@ -850,7 +858,12 @@ export function deleteItem(kind: GameCenterKind) {
         }
         throw error;
       });
-    return { dryRun: false, action: "delete", id: input.id };
+    return {
+      dryRun: false,
+      action: "delete",
+      id: input.id,
+      [camel(kind.label)]: item,
+    };
   };
 }
 
@@ -898,30 +911,33 @@ export function deleteLocale(kind: GameCenterKind) {
         localization: current,
       };
     }
-    let localizationId = current.id;
+    let localization = current;
     let newVersion = null;
     if (target.create) {
       newVersion = await createVersion(client, kind, input.id);
       const copied = (
         await listLocalizations(client, kind, newVersion.id)
-      ).find((localization) => localization.locale === input.locale);
+      ).find((item) => item.locale === input.locale);
       if (!copied) {
         return {
           dryRun: false,
           action: "delete-locale",
           id: input.id,
+          [camel(kind.label)]: item,
           newVersion,
         };
       }
-      localizationId = copied.id;
+      localization = copied;
     }
-    await client.delete(`/v2/${kind.localizationType}/${localizationId}`);
+    await client.delete(`/v2/${kind.localizationType}/${localization.id}`);
     return {
       dryRun: false,
       action: "delete-locale",
       id: input.id,
+      [camel(kind.label)]: item,
       newVersion,
       locale: input.locale,
+      localization,
     };
   };
 }
@@ -1056,6 +1072,7 @@ export function uploadImage(kind: GameCenterKind) {
       newVersion,
       imageId: reserved.data.id,
       replaced: replaced?.id ?? null,
+      replaces: replaced,
     };
   };
 }

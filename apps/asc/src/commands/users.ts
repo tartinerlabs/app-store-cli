@@ -359,6 +359,8 @@ export async function setUser(
     return {
       dryRun: false,
       action: "set",
+      current: user,
+      change,
       user: await readUser(client, input.userId),
     };
   });
@@ -388,7 +390,7 @@ export async function removeUser(
       };
     }
     await client.delete(`/v1/users/${input.userId}`);
-    return { dryRun: false, action: "remove", userId: input.userId };
+    return { dryRun: false, action: "remove", userId: input.userId, user };
   });
 }
 
@@ -429,6 +431,7 @@ export async function cancelInvitation(
       dryRun: false,
       action: "cancel",
       invitationId: input.invitationId,
+      invitation,
     };
   });
 }

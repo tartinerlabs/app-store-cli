@@ -360,6 +360,8 @@ export async function setWebhook(
     return {
       dryRun: false,
       action: "set",
+      current: webhook,
+      change,
       webhook: shapeWebhook(updated.data),
       ...(secret ? { secret: secret.source } : {}),
     };
@@ -382,7 +384,12 @@ export async function deleteWebhook(
       return { dryRun: true, action: "delete", webhook };
     }
     await client.delete(`/v1/webhooks/${input.webhookId}`);
-    return { dryRun: false, action: "delete", webhookId: input.webhookId };
+    return {
+      dryRun: false,
+      action: "delete",
+      webhookId: input.webhookId,
+      webhook,
+    };
   });
 }
 

@@ -277,6 +277,7 @@ export async function setBuildCompliance(
     dryRun: false,
     action: "compliance",
     buildId: input.buildId,
+    current: build.usesNonExemptEncryption ?? null,
     usesNonExemptEncryption: input.usesNonExemptEncryption,
     changed: changes,
   };
@@ -395,12 +396,15 @@ export async function expireBuilds(
           (input.platform !== undefined || build.platform === cutoff.platform),
       )
     : unexpired.slice(input.keep);
+  const base = {
+    action: "expire-builds",
+    appId: input.appId,
+    ...(cutoff ? { olderThan: cutoff } : { keep: input.keep }),
+  };
   if (input.dryRun) {
     return {
       dryRun: true,
-      action: "expire-builds",
-      appId: input.appId,
-      ...(cutoff ? { olderThan: cutoff } : { keep: input.keep }),
+      ...base,
       count: targets.length,
       builds: targets,
       note: "Expiring a build cannot be undone; testers can no longer install it.",
@@ -422,10 +426,10 @@ export async function expireBuilds(
   }
   return {
     dryRun: false,
-    action: "expire-builds",
-    appId: input.appId,
+    ...base,
     count: expired.length,
     expired,
+    builds: targets.map((build) => ({ ...build, expired: true })),
   };
 }
 

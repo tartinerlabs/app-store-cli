@@ -433,17 +433,17 @@ export async function submitVersion(
     item,
     { allowOthers: input.withDraftItems, allowFlag: "--with-draft-items" },
   );
-  const base = { action: "submit", ...summary(version), build };
+  const base = {
+    action: "submit",
+    ...summary(version),
+    build,
+    ...(input.withDraftItems && {
+      draftPlatform: draft.platform,
+      draftItems: draft.others,
+    }),
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      ...base,
-      reviewSubmissionId: draft.id ?? null,
-      ...(input.withDraftItems && {
-        draftPlatform: draft.platform,
-        draftItems: draft.others,
-      }),
-    };
+    return { dryRun: true, ...base, reviewSubmissionId: draft.id ?? null };
   }
   const submitted = await write(() =>
     submitForReview(client, version.appId, version.platform, draft, item),

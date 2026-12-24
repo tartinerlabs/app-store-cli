@@ -235,15 +235,9 @@ export async function setWorkflow(
       name: data.attributes?.name,
       isLockedForEditing: data.attributes?.isLockedForEditing,
     };
+    const base = { action: "set", current, update };
     if (input.dryRun) {
-      return {
-        dryRun: true,
-        action: "set",
-        workflow,
-        current,
-        update,
-        changes: changed.length > 0,
-      };
+      return { dryRun: true, ...base, workflow, changes: changed.length > 0 };
     }
     if (changed.length > 0) {
       await client.patch(`/v1/ciWorkflows/${input.workflowId}`, {
@@ -258,7 +252,7 @@ export async function setWorkflow(
     }
     return {
       dryRun: false,
-      action: "set",
+      ...base,
       workflowId: input.workflowId,
       changed,
     };

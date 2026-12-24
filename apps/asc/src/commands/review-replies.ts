@@ -85,6 +85,7 @@ export async function replyToReview(
     action: "reply",
     reviewId: input.reviewId,
     replaced: replaces,
+    previousResponse: review.response ?? null,
     response: {
       id: created.data.id,
       responseBody: created.data.attributes?.responseBody,
@@ -114,5 +115,6 @@ export async function deleteReviewReply(
     action: "delete-reply",
     reviewId: input.reviewId,
     deletedResponseId: responseId,
+    previousResponse: review.response ?? null,
   };
 }

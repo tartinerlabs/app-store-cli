@@ -498,14 +498,17 @@ export async function setBuildNotes(
   ).data[0];
   const current = existing?.attributes?.whatsNew ?? null;
   const changes = current !== input.whatsNew;
+  const base = {
+    action: "notes",
+    build,
+    locale: input.locale,
+    current,
+    whatsNew: input.whatsNew,
+  };
   if (input.dryRun) {
     return {
       dryRun: true,
-      action: "notes",
-      build,
-      locale: input.locale,
-      current,
-      whatsNew: input.whatsNew,
+      ...base,
       creates: existing === undefined,
       changes,
     };
@@ -531,9 +534,8 @@ export async function setBuildNotes(
   }
   return {
     dryRun: false,
-    action: "notes",
+    ...base,
     buildId: input.buildId,
-    locale: input.locale,
     changed: changes,
   };
 }
@@ -873,16 +875,15 @@ export async function setBetaInfo(
     ).map((field) => [field, input[field]]),
   );
   const changed = existing === undefined || Object.keys(changes).length > 0;
+  const base = {
+    action: "beta-info",
+    appId: input.appId,
+    locale: input.locale,
+    current,
+    changes,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "beta-info",
-      appId: input.appId,
-      locale: input.locale,
-      creates: existing === undefined,
-      current,
-      changes,
-    };
+    return { dryRun: true, ...base, creates: existing === undefined };
   }
   if (existing && changed) {
     await client.patch(`/v1/betaAppLocalizations/${existing.id}`, {
@@ -903,9 +904,7 @@ export async function setBetaInfo(
   }
   return {
     dryRun: false,
-    action: "beta-info",
-    appId: input.appId,
-    locale: input.locale,
+    ...base,
     created: existing === undefined,
     changed,
   };
@@ -991,15 +990,14 @@ export async function setBetaReviewDetails(
   }
   const setsPassword = input.demoAccountPassword !== undefined;
   const changed = Object.keys(changes).length > 0 || setsPassword;
+  const base = {
+    action: "review-details",
+    appId: input.appId,
+    current,
+    changes,
+  };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "review-details",
-      appId: input.appId,
-      current,
-      changes,
-      setsDemoAccountPassword: setsPassword,
-    };
+    return { dryRun: true, ...base, setsDemoAccountPassword: setsPassword };
   }
   if (changed) {
     await client.patch(`/v1/betaAppReviewDetails/${detail.id}`, {
@@ -1017,8 +1015,7 @@ export async function setBetaReviewDetails(
   }
   return {
     dryRun: false,
-    action: "review-details",
-    appId: input.appId,
+    ...base,
     changed: Object.keys(changes),
     setDemoAccountPassword: setsPassword,
   };
@@ -1140,17 +1137,16 @@ export async function deleteGroup(
   input: z.output<typeof deleteGroupInput>,
 ) {
   const { group, appId } = await readGroup(client, input.group);
+  const base = { action: "delete-group", group, appId };
   if (input.dryRun) {
     return {
       dryRun: true,
-      action: "delete-group",
-      group,
-      appId,
+      ...base,
       note: "Deleting a group cannot be undone; its testers lose access to the builds they got through it.",
     };
   }
   await client.delete(`/v1/betaGroups/${input.group}`);
-  return { dryRun: false, action: "delete-group", groupId: input.group };
+  return { dryRun: false, ...base, groupId: input.group };
 }
 
 export const setGroupInput = z
@@ -1256,6 +1252,8 @@ export async function setGroup(
     dryRun: false,
     action: "set-group",
     groupId: input.group,
+    current,
+    changes,
     changed: Object.keys(changes),
   };
 }

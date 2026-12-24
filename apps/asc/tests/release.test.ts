@@ -529,6 +529,12 @@ describe("versions submit", () => {
     expect(vi.mocked(client.post).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(client.patch).mock.invocationCallOrder[0] ?? 0,
     );
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      dryRun: false,
+      reviewSubmissionId: "RS5",
+      draftPlatform: null,
+      draftItems: [{ relationship: "inAppPurchaseVersion", id: "IAP1" }],
+    });
   });
 
   it("should prefer the platform's draft to one with no platform", async () => {

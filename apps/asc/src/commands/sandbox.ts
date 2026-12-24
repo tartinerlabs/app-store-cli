@@ -181,7 +181,13 @@ export async function setSandboxTester(
     }>(`/v2/sandboxTesters/${input.testerId}`, {
       data: { type: "sandboxTesters", id: input.testerId, attributes },
     });
-    return { dryRun: false, action: "set", tester: shapeTester(updated.data) };
+    return {
+      dryRun: false,
+      action: "set",
+      current: tester && shapeTester(tester),
+      change: attributes,
+      tester: shapeTester(updated.data),
+    };
   });
 }
 

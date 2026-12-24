@@ -709,18 +709,15 @@ export async function pushMetadata(
   const shownSkipped = skipped.filter(
     (path) => !path.endsWith(`/${METADATA_FILE}`),
   );
-  if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "metadata-push",
-      version,
-      appInfo,
-      lint,
-      plan,
-      skipped: shownSkipped,
-      changes,
-    };
-  }
+  const base = {
+    action: "metadata-push",
+    version,
+    appInfo,
+    lint,
+    plan,
+    skipped: shownSkipped,
+  };
+  if (input.dryRun) return { dryRun: true, ...base, changes };
 
   if (copyright) {
     await client.patch(`/v1/appStoreVersions/${version.id}`, {
@@ -821,7 +818,7 @@ export async function pushMetadata(
   }
   return {
     dryRun: false,
-    action: "metadata-push",
+    ...base,
     versionId: version.id,
     appInfoId: appInfo.id,
     copyright: copyright?.to,
@@ -831,7 +828,7 @@ export async function pushMetadata(
       changed: [...v, ...a].map(({ field }) => field),
     })),
     uploaded,
-    removed: removing.map(({ id }) => id),
+    removed: removing,
     reordered: reorders.map(({ locale, placementType, placementGroup }) => ({
       locale,
       placementType,

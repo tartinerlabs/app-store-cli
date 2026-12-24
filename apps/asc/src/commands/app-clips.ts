@@ -396,18 +396,21 @@ export async function setDefaultExperience(
     input.action !== undefined && input.action !== experience.action;
   const subtitleChanges =
     input.subtitle !== undefined && localization?.subtitle !== input.subtitle;
+  const base = {
+    action: "set",
+    update: {
+      ...(input.action ? { action: input.action } : {}),
+      ...(input.subtitle !== undefined
+        ? { locale: input.locale, subtitle: input.subtitle }
+        : {}),
+    },
+    newLocale: input.subtitle !== undefined && !localization,
+  };
   if (input.dryRun) {
     return {
       dryRun: true,
-      action: "set",
+      ...base,
       experience,
-      update: {
-        ...(input.action ? { action: input.action } : {}),
-        ...(input.subtitle !== undefined
-          ? { locale: input.locale, subtitle: input.subtitle }
-          : {}),
-      },
-      newLocale: input.subtitle !== undefined && !localization,
       changes: actionChanges || subtitleChanges,
     };
   }
@@ -454,9 +457,10 @@ export async function setDefaultExperience(
   }
   return {
     dryRun: false,
-    action: "set",
+    ...base,
     experienceId: input.experienceId,
     locale: input.locale,
+    current: experience,
     changed,
   };
 }
@@ -586,15 +590,13 @@ export async function setReviewDetail(
 ) {
   const experience = await readDefaultExperience(client, input.experienceId);
   const current = experience.reviewDetail;
-  if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "set",
-      experienceId: input.experienceId,
-      current: current?.invocationUrls ?? null,
-      invocationUrls: input.invocationUrls,
-    };
-  }
+  const base = {
+    action: "set",
+    experienceId: input.experienceId,
+    current: current?.invocationUrls ?? null,
+    invocationUrls: input.invocationUrls,
+  };
+  if (input.dryRun) return { dryRun: true, ...base };
   if (current) {
     await client.patch(`/v1/appClipAppStoreReviewDetails/${current.id}`, {
       data: {
@@ -616,12 +618,7 @@ export async function setReviewDetail(
       },
     });
   }
-  return {
-    dryRun: false,
-    action: "set",
-    experienceId: input.experienceId,
-    invocationUrls: input.invocationUrls,
-  };
+  return { dryRun: false, ...base };
 }
 
 const flag = z
@@ -799,6 +796,8 @@ export async function setAdvancedExperience(
     dryRun: false,
     action: "set",
     experienceId: input.experienceId,
+    current: experience,
+    update,
     changed,
   };
 }
@@ -827,5 +826,6 @@ export async function removeAdvancedExperience(
     action: "remove",
     experienceId: input.experienceId,
     link: experience.link,
+    experience,
   };
 }

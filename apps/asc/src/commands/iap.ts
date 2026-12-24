@@ -720,13 +720,13 @@ export async function setIap(
     familySharable: input.familySharable,
   });
   const plan = { inAppPurchase: shapeIap(data), changes: changed };
-  if (input.dryRun || Object.keys(changed).length === 0) {
-    return { dryRun: input.dryRun, ...plan };
-  }
+  if (input.dryRun) return { dryRun: true, ...plan };
+  const base = { dryRun: false, ...plan, current: plan.inAppPurchase };
+  if (Object.keys(changed).length === 0) return base;
   const updated = await client.patch<{ data: AscResource<Attributes> }>(path, {
     data: { type: "inAppPurchases", id: input.iapId, attributes: changed },
   });
-  return { dryRun: false, ...plan, inAppPurchase: shapeIap(updated.data) };
+  return { ...base, inAppPurchase: shapeIap(updated.data) };
 }
 
 interface LocalizeTarget {
@@ -1404,9 +1404,9 @@ export async function setSubscription(
     reviewNote: input.reviewNote,
   });
   const plan = { subscription: shapeSubscription(data), changes: changed };
-  if (input.dryRun || Object.keys(changed).length === 0) {
-    return { dryRun: input.dryRun, ...plan };
-  }
+  if (input.dryRun) return { dryRun: true, ...plan };
+  const base = { dryRun: false, ...plan, current: plan.subscription };
+  if (Object.keys(changed).length === 0) return base;
   const updated = await client.patch<{ data: AscResource<Attributes> }>(path, {
     data: {
       type: "subscriptions",
@@ -1414,11 +1414,7 @@ export async function setSubscription(
       attributes: changed,
     },
   });
-  return {
-    dryRun: false,
-    ...plan,
-    subscription: shapeSubscription(updated.data),
-  };
+  return { ...base, subscription: shapeSubscription(updated.data) };
 }
 
 export const localizeSubscriptionInput = z.object({

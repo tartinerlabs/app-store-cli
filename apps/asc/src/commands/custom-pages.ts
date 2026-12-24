@@ -379,16 +379,9 @@ export async function setCustomPage(
   const changed = (["deepLink", "promotionalText"] as const).filter(
     (field) => update[field] !== undefined && current[field] !== update[field],
   );
+  const base = { action: "set", locale: input.locale, current, update };
   if (input.dryRun) {
-    return {
-      dryRun: true,
-      action: "set",
-      version,
-      locale: input.locale,
-      current,
-      update,
-      changes: changed.length > 0,
-    };
+    return { dryRun: true, ...base, version, changes: changed.length > 0 };
   }
   if (changed.includes("deepLink")) {
     await client.patch(`/v1/appCustomProductPageVersions/${input.versionId}`, {
@@ -411,13 +404,7 @@ export async function setCustomPage(
       },
     );
   }
-  return {
-    dryRun: false,
-    action: "set",
-    versionId: input.versionId,
-    locale: input.locale,
-    changed,
-  };
+  return { dryRun: false, ...base, versionId: input.versionId, changed };
 }
 
 export const uploadCustomPageInput = z.object({

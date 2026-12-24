@@ -384,6 +384,13 @@ describe("game-center", () => {
           },
         },
       );
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        dryRun: false,
+        appId: "123",
+        owner: { gameCenterDetailId: "GCD1" },
+        leaderboard: { id: "LB2" },
+        localization: { id: "L9" },
+      });
     });
 
     it("should refuse an app without Game Center", async () => {
@@ -477,6 +484,12 @@ describe("game-center", () => {
           },
         },
       );
+      expect(JSON.parse(result.stdout).localization).toMatchObject({
+        id: "L3",
+        name: "Best Score",
+        current: { name: "High Score" },
+        update: { name: "Best Score" },
+      });
     });
 
     it("should patch only attributes that differ", async () => {
@@ -509,6 +522,14 @@ describe("game-center", () => {
           },
         },
       );
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        dryRun: false,
+        id: "LB1",
+        current: { referenceName: "High Score", archived: false },
+        update: { archived: true },
+        attributes: ["archived"],
+        localization: null,
+      });
     });
 
     it("should not count the same start in another UTC offset as a change", async () => {
@@ -691,6 +712,7 @@ describe("game-center", () => {
       expect(JSON.parse(result.stdout)).toMatchObject({
         imageId: "NEW",
         replaced: "OLD",
+        replaces: { id: "OLD", fileName: "old.png" },
       });
     });
 
@@ -753,6 +775,29 @@ describe("game-center", () => {
     expect(result.stderr).toContain("--archived true");
   });
 
+  it("should name the leaderboard it deleted", async () => {
+    const { client, provider } = routed(
+      { "/v2/gameCenterLeaderboards/LB1": { data: leaderboard } },
+      { delete: vi.fn(() => Promise.resolve()) },
+    );
+    const result = await run(
+      ["game-center", "leaderboards", "delete", "LB1"],
+      provider,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(client.delete).toHaveBeenCalledWith(
+      "/v2/gameCenterLeaderboards/LB1",
+    );
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      dryRun: false,
+      id: "LB1",
+      leaderboard: {
+        referenceName: "High Score",
+        vendorIdentifier: "high_score",
+      },
+    });
+  });
+
   it("should delete a locale from an editable version", async () => {
     const { client, provider } = routed(
       {
@@ -781,6 +826,55 @@ describe("game-center", () => {
     expect(client.delete).toHaveBeenCalledWith(
       "/v2/gameCenterLeaderboardLocalizations/L2",
     );
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      dryRun: false,
+      leaderboard: { id: "LB1", referenceName: "High Score" },
+      locale: "fr-FR",
+      localization: { id: "L2", name: "Meilleur score" },
+    });
+  });
+
+  it("should delete a live leaderboard's locale from a new version", async () => {
+    const { client, provider } = routed(
+      {
+        "/v2/gameCenterLeaderboards/LB1": { data: leaderboard },
+        "/v2/gameCenterLeaderboards/LB1/versions": {
+          data: [version("V2", 2, "LIVE")],
+        },
+        "/v2/gameCenterLeaderboardVersions/V2/localizations": {
+          data: [localization("L2", "fr-FR", "Meilleur score")],
+        },
+        "/v2/gameCenterLeaderboardVersions/V3/localizations": {
+          data: [localization("L3", "fr-FR", "Meilleur score")],
+        },
+      },
+      {
+        post: vi.fn(() =>
+          Promise.resolve({ data: version("V3", 3, "PREPARE_FOR_SUBMISSION") }),
+        ) as AscClient["post"],
+        delete: vi.fn(() => Promise.resolve()),
+      },
+    );
+    const result = await run(
+      [
+        "game-center",
+        "leaderboards",
+        "delete-locale",
+        "LB1",
+        "--locale",
+        "fr-FR",
+      ],
+      provider,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(client.delete).toHaveBeenCalledWith(
+      "/v2/gameCenterLeaderboardLocalizations/L3",
+    );
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      newVersion: { id: "V3" },
+      locale: "fr-FR",
+      localization: { id: "L3", name: "Meilleur score" },
+    });
   });
 
   it("should add only leaderboards a set does not have", async () => {

@@ -364,15 +364,18 @@ export async function setNomination(
     input.events !== undefined &&
     JSON.stringify([...input.events].sort()) !==
       JSON.stringify([...(nomination.eventIds ?? [])].sort());
+  const base = {
+    action: "set",
+    update: {
+      ...update,
+      ...(input.events ? { eventIds: input.events } : {}),
+    },
+  };
   if (input.dryRun) {
     return {
       dryRun: true,
-      action: "set",
+      ...base,
       nomination,
-      update: {
-        ...update,
-        ...(input.events ? { eventIds: input.events } : {}),
-      },
       changes: changed.length > 0 || eventsChanged,
     };
   }
@@ -392,8 +395,9 @@ export async function setNomination(
   }
   return {
     dryRun: false,
-    action: "set",
+    ...base,
     nominationId: input.nominationId,
+    current: nomination,
     changed: [...changed, ...(eventsChanged ? ["eventIds"] : [])],
   };
 }
