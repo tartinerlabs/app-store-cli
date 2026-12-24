@@ -1628,20 +1628,45 @@ export function createProgram(
       );
     });
 
-  iap
-    .command("submit")
-    .description(
-      "Submit an in-app purchase for review. Apple takes an app's first in-app purchase only on the App Store Connect website, added for review with an app version; pass --app to check for that before submitting. With --dry-run, prints the product and its state.",
-    )
-    .argument("<iap-id>", "in-app purchase id from the iap command")
-    .option(
-      "--app <app-id>",
-      "the purchase's app, to check whether this is its first in-app purchase",
-    )
-    .option(...DRY_RUN)
-    .action(async (iapId: string, options, command: Command) => {
-      await runWrite(command, submitIapInput, { iapId, ...options }, submitIap);
-    });
+  const SUBMIT_HELP =
+    "Refuses one that is missing metadata, has no new version (localize starts one), is in review, or was rejected (resubmit that in App Store Connect). Apple allows one submission without an app version in review at a time per platform, so send several products together: add each with --draft-only, except the last with --with-draft-items. With --dry-run, prints the product, what would go to review and the submission it would use.";
+
+  /** Where a product goes for review, for iap submit and subscriptions submit. */
+  function submitOptions(target: Command): Command {
+    return target
+      .option(
+        "--app <app-id>",
+        "the product's app, from the apps command (required)",
+      )
+      .addOption(
+        new Option(
+          "--platform <platform>",
+          "the review submission's platform; to go with an app version, that version's",
+        )
+          .choices([...PLATFORMS])
+          .default("IOS"),
+      )
+      .option(
+        "--draft-only",
+        "add it to the app's review submission being prepared, or a new one, without submitting",
+      )
+      .option(
+        "--with-draft-items",
+        "submit even when that submission holds other items, which then go for review too",
+      )
+      .option(...DRY_RUN);
+  }
+
+  submitOptions(
+    iap
+      .command("submit")
+      .description(
+        `Submit an in-app purchase for review. An app's first purchase of each type needs a new app version: add it with --draft-only, then send both with versions submit --with-draft-items. ${SUBMIT_HELP}`,
+      )
+      .argument("<iap-id>", "in-app purchase id from the iap command"),
+  ).action(async (iapId: string, options, command: Command) => {
+    await runWrite(command, submitIapInput, { iapId, ...options }, submitIap);
+  });
 
   const group = subscriptions
     .command("group")
@@ -1870,24 +1895,24 @@ export function createProgram(
       );
     });
 
-  subscriptions
-    .command("submit")
-    .description(
-      "Submit a subscription for review. Apple requires an app's first subscription to be submitted with a new app version, which this command does not check. With --dry-run, prints the subscription and its state.",
-    )
-    .argument(
-      "<subscription-id>",
-      "subscription id from the subscriptions command",
-    )
-    .option(...DRY_RUN)
-    .action(async (subscriptionId: string, options, command: Command) => {
-      await runWrite(
-        command,
-        submitSubscriptionInput,
-        { subscriptionId, ...options },
-        submitSubscription,
-      );
-    });
+  submitOptions(
+    subscriptions
+      .command("submit")
+      .description(
+        `Submit a subscription for review, with its group if that was never approved. An app's first subscription needs a new app version: add it with --draft-only, then send both with versions submit --with-draft-items. ${SUBMIT_HELP}`,
+      )
+      .argument(
+        "<subscription-id>",
+        "subscription id from the subscriptions command",
+      ),
+  ).action(async (subscriptionId: string, options, command: Command) => {
+    await runWrite(
+      command,
+      submitSubscriptionInput,
+      { subscriptionId, ...options },
+      submitSubscription,
+    );
+  });
 
   const offers = subscriptions
     .command("offers")

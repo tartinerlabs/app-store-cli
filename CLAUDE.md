@@ -70,7 +70,7 @@ Do not call `command.error()` inside the function given to `runWrite`: the proce
 Reuse these instead of writing another copy:
 
 - `screenshots.ts`: `planUpload` and `placeFiles`, which put screenshots, app previews and event media on a page through an `UploadTarget`
-- `custom-pages.ts`: `reviewDraft` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests and events). In-app purchases, subscriptions and TestFlight builds have their own submit endpoints.
+- `custom-pages.ts`: `reviewDraft`, `addToReview` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests, events, in-app purchases and subscriptions). TestFlight builds have their own submit endpoint.
 - `build-upload.ts`: `sendParts` and `md5`
 - `pricing.ts`: `allPages`, `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
 - `EDITABLE_STATES` differs between `metadata.ts` (versions) and `app-info.ts` (app infos), as does `readVersion` between `metadata.ts` and `release.ts`.

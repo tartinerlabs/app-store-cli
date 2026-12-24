@@ -479,7 +479,7 @@ export async function submitPageTest(
     type: "appStoreVersionExperiments",
     id: input.testId,
   } as const;
-  const draft = await reviewDraft(client, appId, test.platform, item);
+  const draft = await reviewDraft(client, appId, test.platform, [item]);
   if (input.dryRun) {
     return {
       dryRun: true,
@@ -492,7 +492,7 @@ export async function submitPageTest(
     dryRun: false,
     action: "submit",
     testId: input.testId,
-    ...(await submitForReview(client, appId, test.platform, draft, item)),
+    ...(await submitForReview(client, appId, test.platform, draft)),
   };
 }
 

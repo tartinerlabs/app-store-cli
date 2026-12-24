@@ -435,7 +435,7 @@ export async function submitVersion(
     client,
     version.appId,
     version.platform,
-    item,
+    [item],
     { allowOthers: input.withDraftItems, allowFlag: "--with-draft-items" },
   );
   const base = {
@@ -451,7 +451,7 @@ export async function submitVersion(
     return { dryRun: true, ...base, reviewSubmissionId: draft.id ?? null };
   }
   const submitted = await write(() =>
-    submitForReview(client, version.appId, version.platform, draft, item),
+    submitForReview(client, version.appId, version.platform, draft),
   );
   return { dryRun: false, ...base, ...submitted };
 }
