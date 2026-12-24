@@ -1,6 +1,6 @@
 {
-  "name": "tartinerlabs",
-  "description": "Plugins from Tartiner Labs",
+  "name": "app-store-cli",
+  "description": "Skills for the asc and aso command-line tools",
   "owner": {
     "name": "Tartiner Labs"
   },
