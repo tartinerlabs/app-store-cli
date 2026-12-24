@@ -29,6 +29,19 @@ import { listVersions, versionsInput } from "./versions.ts";
 
 type Status = "pass" | "fail" | "warn" | "not_available";
 
+/** What one check found: problems block submission, warnings do not, and the details go in the report. */
+interface Outcome<T extends object> {
+  problems: string[];
+  warnings: string[];
+  details: T;
+}
+
+type Version = Awaited<ReturnType<typeof readVersion>>;
+type AppInfo = Awaited<ReturnType<typeof getAppInfo>>["appInfos"][number];
+type LocaleScreenshots = Awaited<
+  ReturnType<typeof getScreenshots>
+>["localizations"][number];
+
 /** Version states after which What's New is required: an earlier version reached the App Store. */
 const RELEASED_STATES = ["READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION"];
 
@@ -89,67 +102,52 @@ async function orMissing<T>(read: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-/** Reports whether a version is ready to submit for App Review, and what to fix if not. */
-export async function checkVersion(
-  client: AscClient,
-  input: z.output<typeof checkInput>,
-  dependencies: LintDependencies,
-) {
-  const version = await readVersion(client, input.versionId);
-  const blocking: string[] = [];
-  const warnings: string[] = [];
-  const result = <T extends object>(
-    name: string,
-    problems: string[],
-    details: T,
-    warn: string[] = [],
-  ) => {
-    blocking.push(...problems.map((problem) => `${name}: ${problem}`));
-    warnings.push(...warn.map((problem) => `${name}: ${problem}`));
-    const status: Status =
-      problems.length > 0 ? "fail" : warn.length > 0 ? "warn" : "pass";
-    return { status, ...details, problems: [...problems, ...warn] };
-  };
-
-  const state = result(
-    "state",
-    VERSION_EDITABLE_STATES.has(version.state ?? "")
+function checkState(version: Version) {
+  return {
+    problems: VERSION_EDITABLE_STATES.has(version.state ?? "")
       ? []
       : [
           `the version is ${version.state}; only a version that is PREPARE_FOR_SUBMISSION or rejected can be submitted.`,
         ],
-    { state: version.state },
-  );
+    warnings: [],
+    details: { state: version.state },
+  };
+}
 
-  const { build } = version;
-  const buildProblems: string[] = [];
+function checkBuild({ build }: Version) {
+  const problems: string[] = [];
   if (!build) {
-    buildProblems.push("no build is attached; use versions attach-build.");
+    problems.push("no build is attached; use versions attach-build.");
   } else {
     if (build.processingState !== "VALID" || build.expired) {
-      buildProblems.push(
+      problems.push(
         `build ${build.version} is ${build.expired ? "expired" : build.processingState}; attach a VALID, unexpired build.`,
       );
     }
     if (build.usesNonExemptEncryption == null) {
-      buildProblems.push(
+      problems.push(
         `build ${build.version} has not answered the export compliance question; use builds compliance ${build.id}.`,
       );
     }
   }
-  const buildCheck = result("build", buildProblems, { build });
+  return { problems, warnings: [], details: { build } };
+}
 
+async function checkReviewSubmission(client: AscClient, version: Version) {
   const submission = await openSubmission(client, version);
-  const reviewSubmission = result(
-    "reviewSubmission",
-    submission
+  return {
+    problems: submission
       ? [
           `the version is already in review submission ${submission.id} (${submission.state}).`,
         ]
       : [],
-    { submission: submission ?? null },
-  );
+    warnings: [],
+    details: { submission: submission ?? null },
+  };
+}
 
+/** The fields each version locale needs: What's New too when the app was released on the platform before. */
+async function readRequiredMetadata(client: AscClient, version: Version) {
   const released = await listVersions(
     client,
     versionsInput.parse({
@@ -160,176 +158,222 @@ export async function checkVersion(
     }),
   );
   const isUpdate = released.versions.some((entry) => entry.id !== version.id);
-  const required = isUpdate
+  return isUpdate
     ? [...REQUIRED_METADATA, "whatsNew" as const]
     : REQUIRED_METADATA;
+}
+
+async function checkMetadata(client: AscClient, version: Version) {
+  const required = await readRequiredMetadata(client, version);
   const metadata = await getMetadata(client, { versionId: version.id });
-  const metadataLocales = metadata.localizations.map((localization) => ({
+  const locales = metadata.localizations.map((localization) => ({
     locale: localization.locale,
     missing: required.filter((field) => !localization[field]),
   }));
-  const metadataCheck = result(
-    "metadata",
-    [
-      ...(metadataLocales.length === 0 ? ["the version has no locales."] : []),
-      ...metadataLocales
+  return {
+    problems: [
+      ...(locales.length === 0 ? ["the version has no locales."] : []),
+      ...locales
         .filter((entry) => entry.missing.length > 0)
         .map(
           (entry) =>
             `${entry.locale} has no ${entry.missing.join(", ")}; use metadata set.`,
         ),
     ],
-    { locales: metadataLocales },
-  );
+    warnings: [],
+    details: { locales },
+  };
+}
 
-  const { appInfos } = await getAppInfo(client, { appId: version.appId });
-  const appInfo =
+/** The app info that can still be edited, or the first one when none can. */
+async function readAppInfo(client: AscClient, appId: string) {
+  const { appInfos } = await getAppInfo(client, { appId });
+  return (
     appInfos.find((info) => APP_INFO_EDITABLE_STATES.has(info.state ?? "")) ??
-    appInfos[0];
-  const appInfoLocales = (appInfo?.localizations ?? []).map((localization) => ({
+    appInfos[0]
+  );
+}
+
+function checkAppInfo(
+  appInfo: AppInfo | undefined,
+  platform: Version["platform"],
+) {
+  const locales = (appInfo?.localizations ?? []).map((localization) => ({
     locale: localization.locale,
     missing: [
       ...(localization.name ? [] : ["name"]),
       ...(localization.privacyPolicyUrl ||
-      (version.platform === "TV_OS" && localization.privacyPolicyText)
+      (platform === "TV_OS" && localization.privacyPolicyText)
         ? []
         : ["privacyPolicyUrl"]),
     ],
   }));
-  const appInfoCheck = result(
-    "appInfo",
-    [
+  return {
+    problems: [
       ...(appInfo ? [] : ["the app has no app info."]),
-      ...appInfoLocales
+      ...locales
         .filter((entry) => entry.missing.length > 0)
         .map(
           (entry) =>
             `${entry.locale} has no ${entry.missing.join(", ")}; use app-info set ${appInfo?.id}.`,
         ),
     ],
-    { appInfoId: appInfo?.id ?? null, locales: appInfoLocales },
-  );
+    warnings: [],
+    details: { appInfoId: appInfo?.id ?? null, locales },
+  };
+}
 
-  const screenshots = await getScreenshots(client, { versionId: version.id });
-  // A locale without its own screenshots shows the primary language's, so only the primary locale must have them.
+/** The app attributes the screenshots and content rights checks need. */
+async function readApp(client: AscClient, appId: string) {
   const { data: app } = await client.get<{
     data: AscResource<{
       primaryLocale?: string;
       contentRightsDeclaration?: string | null;
     }>;
-  }>(`/v1/apps/${version.appId}`, {
+  }>(`/v1/apps/${appId}`, {
     "fields[apps]": ["primaryLocale", "contentRightsDeclaration"],
   });
-  const primaryLocale = app.attributes?.primaryLocale;
-  const screenshotProblems: string[] = [];
-  const screenshotWarnings: string[] = [];
-  const screenshotLocales = screenshots.localizations.map((localization) => {
-    const primary = localization.locale === primaryLocale;
-    const flag = primary ? screenshotProblems : screenshotWarnings;
-    const fallback = primary
-      ? ""
-      : ` The App Store shows the ${primaryLocale} screenshots instead.`;
-    const groups = localization.groups.filter(
-      (group) => group.placementType === "APP_SCREENSHOT",
+  return {
+    primaryLocale: app.attributes?.primaryLocale,
+    contentRightsDeclaration: app.attributes?.contentRightsDeclaration ?? null,
+  };
+}
+
+function checkLocaleScreenshots(
+  localization: LocaleScreenshots,
+  platform: Version["platform"],
+  primaryLocale: string | undefined,
+) {
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  // A locale without its own screenshots shows the primary language's, so only the primary locale must have them.
+  const primary = localization.locale === primaryLocale;
+  const flag = primary ? problems : warnings;
+  const fallback = primary
+    ? ""
+    : ` The App Store shows the ${primaryLocale} screenshots instead.`;
+  const groups = localization.groups.filter(
+    (group) => group.placementType === "APP_SCREENSHOT",
+  );
+  const names = groups.map((group) => group.placementGroup ?? "");
+  const failed = localization.groups.flatMap((group) =>
+    group.placements
+      .filter(
+        (placement) =>
+          placement.state === "FAILED" || placement.assetState === "FAILED",
+      )
+      .map((placement) => placement.fileName ?? placement.id),
+  );
+  if (groups.length === 0) {
+    flag.push(
+      `${localization.locale} has no screenshots; use screenshots upload.${fallback}`,
     );
-    const names = groups.map((group) => group.placementGroup ?? "");
-    const failed = localization.groups.flatMap((group) =>
-      group.placements
-        .filter(
-          (placement) =>
-            placement.state === "FAILED" || placement.assetState === "FAILED",
-        )
-        .map((placement) => placement.fileName ?? placement.id),
+  } else if (
+    platform === "IOS" &&
+    !names.some((name) => name.startsWith("IPHONE"))
+  ) {
+    flag.push(`${localization.locale} has no iPhone screenshots.${fallback}`);
+  }
+  if (
+    primary &&
+    platform === "IOS" &&
+    groups.length > 0 &&
+    !names.some((name) => name.startsWith("IPAD"))
+  ) {
+    warnings.push(
+      `${localization.locale} has no iPad screenshots, which an app that runs on iPad needs.`,
     );
-    if (groups.length === 0) {
-      flag.push(
-        `${localization.locale} has no screenshots; use screenshots upload.${fallback}`,
-      );
-    } else if (
-      version.platform === "IOS" &&
-      !names.some((name) => name.startsWith("IPHONE"))
-    ) {
-      flag.push(`${localization.locale} has no iPhone screenshots.${fallback}`);
-    }
-    if (
-      primary &&
-      version.platform === "IOS" &&
-      groups.length > 0 &&
-      !names.some((name) => name.startsWith("IPAD"))
-    ) {
-      screenshotWarnings.push(
-        `${localization.locale} has no iPad screenshots, which an app that runs on iPad needs.`,
-      );
-    }
-    if (failed.length > 0) {
-      screenshotProblems.push(
-        `${localization.locale} has files that failed processing: ${failed.join(", ")}.`,
-      );
-    }
-    return {
+  }
+  if (failed.length > 0) {
+    problems.push(
+      `${localization.locale} has files that failed processing: ${failed.join(", ")}.`,
+    );
+  }
+  return {
+    problems,
+    warnings,
+    details: {
       locale: localization.locale,
       groups: groups.map((group) => ({
         placementGroup: group.placementGroup,
         count: group.placements.length,
       })),
-    };
-  });
-  const screenshotsCheck = result(
-    "screenshots",
-    screenshotProblems,
-    { locales: screenshotLocales },
-    screenshotWarnings,
-  );
+    },
+  };
+}
 
-  const ageRatingAnswers = await missingAgeRatingAnswers(client, version.appId);
-  const ageRating = result(
-    "ageRating",
-    ageRatingAnswers.map(
+function checkScreenshots(
+  localizations: LocaleScreenshots[],
+  platform: Version["platform"],
+  primaryLocale: string | undefined,
+) {
+  const outcomes = localizations.map((localization) =>
+    checkLocaleScreenshots(localization, platform, primaryLocale),
+  );
+  return {
+    problems: outcomes.flatMap((entry) => entry.problems),
+    warnings: outcomes.flatMap((entry) => entry.warnings),
+    details: { locales: outcomes.map((entry) => entry.details) },
+  };
+}
+
+async function checkAgeRating(client: AscClient, appId: string) {
+  const unanswered = await missingAgeRatingAnswers(client, appId);
+  return {
+    problems: unanswered.map(
       (entry) =>
         `unanswered ${entry.questions.join(", ")} (app info ${entry.appInfoId}); use age-rating set.`,
     ),
-    { unanswered: ageRatingAnswers },
-  );
+    warnings: [],
+    details: { unanswered },
+  };
+}
 
-  const accessibilityAnswers = await missingAccessibilityAnswers(
-    client,
-    version.appId,
-  );
-  const accessibility = result(
-    "accessibility",
-    accessibilityAnswers.map(
+async function checkAccessibility(client: AscClient, appId: string) {
+  const unanswered = await missingAccessibilityAnswers(client, appId);
+  return {
+    problems: unanswered.map(
       (entry) =>
         `unanswered ${entry.questions.join(", ")} (${entry.deviceFamily ?? entry.declarationId}); answer them in App Store Connect.`,
     ),
-    { unanswered: accessibilityAnswers },
-  );
+    warnings: [],
+    details: { unanswered },
+  };
+}
 
-  const detail = await readReviewDetail(client, version.id);
-  const missingDetails = missingReviewDetails(detail);
-  const reviewDetails = result(
-    "reviewDetails",
-    missingDetails.length > 0
-      ? [`${missingDetails.join(", ")} blank; use review-details set.`]
-      : [],
-    { reviewDetailId: detail?.id ?? null, missing: missingDetails },
-  );
+async function checkReviewDetails(client: AscClient, versionId: string) {
+  const detail = await readReviewDetail(client, versionId);
+  const missing = missingReviewDetails(detail);
+  return {
+    problems:
+      missing.length > 0
+        ? [`${missing.join(", ")} blank; use review-details set.`]
+        : [],
+    warnings: [],
+    details: { reviewDetailId: detail?.id ?? null, missing },
+  };
+}
 
+async function checkPricing(client: AscClient, appId: string) {
   const pricing = await orMissing(() =>
-    getPricing(client, { appId: version.appId, territory: undefined }),
+    getPricing(client, { appId, territory: undefined }),
   );
-  const pricingCheck = result(
-    "pricing",
-    !pricing || pricing.manualPrices.length === 0
-      ? ["the app has no price set; use pricing set."]
-      : [],
-    {
+  return {
+    problems:
+      !pricing || pricing.manualPrices.length === 0
+        ? ["the app has no price set; use pricing set."]
+        : [],
+    warnings: [],
+    details: {
       baseTerritory: pricing?.baseTerritory ?? null,
       manualPrices: pricing?.manualPrices ?? [],
     },
-  );
+  };
+}
 
+async function checkAvailability(client: AscClient, appId: string) {
   const availability = await orMissing(() =>
-    getAvailability(client, { appId: version.appId }),
+    getAvailability(client, { appId }),
   );
   const blockedTerritories = (availability?.territories ?? [])
     .filter((item) => item.available)
@@ -340,69 +384,153 @@ export async function checkVersion(
       ),
     }))
     .filter((item) => item.contentStatuses.length > 0);
-  const availabilityCheck = result(
-    "availability",
-    !availability || availability.availableCount === 0
-      ? ["the app is not available in any territory; use availability set."]
-      : [],
-    { availableCount: availability?.availableCount ?? 0, blockedTerritories },
-    blockedTerritories.map(
+  return {
+    problems:
+      !availability || availability.availableCount === 0
+        ? ["the app is not available in any territory; use availability set."]
+        : [],
+    warnings: blockedTerritories.map(
       ({ territory, contentStatuses }) =>
         `${territory} reports ${contentStatuses.join(", ")}, which can stop the app being sold there${territoryHint(contentStatuses)}.`,
     ),
-  );
+    details: {
+      availableCount: availability?.availableCount ?? 0,
+      blockedTerritories,
+    },
+  };
+}
 
+function checkCategories(appInfo: AppInfo | undefined) {
   const primaryCategory = appInfo?.categories.primaryCategory ?? null;
-  const categoriesCheck = result(
-    "categories",
-    appInfo && !primaryCategory
-      ? [
-          `app info ${appInfo.id} has no primary category; use app-info categories ${appInfo.id} --primary <category>.`,
-        ]
-      : [],
-    {
+  return {
+    problems:
+      appInfo && !primaryCategory
+        ? [
+            `app info ${appInfo.id} has no primary category; use app-info categories ${appInfo.id} --primary <category>.`,
+          ]
+        : [],
+    warnings: [],
+    details: {
       appInfoId: appInfo?.id ?? null,
       primaryCategory,
       secondaryCategory: appInfo?.categories.secondaryCategory ?? null,
     },
-  );
+  };
+}
 
-  const contentRightsDeclaration =
-    app.attributes?.contentRightsDeclaration ?? null;
-  const contentRights = result(
-    "contentRights",
-    contentRightsDeclaration
+function checkContentRights(
+  appId: string,
+  contentRightsDeclaration: string | null,
+) {
+  return {
+    problems: contentRightsDeclaration
       ? []
       : [
-          `the app has no content rights declaration; use apps content-rights ${version.appId} --uses-third-party-content or --no-third-party-content.`,
+          `the app has no content rights declaration; use apps content-rights ${appId} --uses-third-party-content or --no-third-party-content.`,
         ],
-    { contentRightsDeclaration },
-  );
+    warnings: [],
+    details: { contentRightsDeclaration },
+  };
+}
 
+/** Runs the metadata lint with its default rules; its errors block. */
+async function checkMetadataLint(
+  client: AscClient,
+  { versionId, checkUrls }: z.output<typeof checkInput>,
+  dependencies: LintDependencies,
+) {
   const lint = await lintMetadata(
     client,
-    { versionId: version.id, rules: [], checkUrls: input.checkUrls },
+    { versionId, rules: [], checkUrls },
     dependencies,
   );
   const describe = (finding: Finding) =>
     `${finding.locale ? `${finding.locale} ` : ""}${finding.field}: ${finding.message}`;
-  const metadataLint = result(
-    "metadataLint",
-    lint.findings
+  return {
+    problems: lint.findings
       .filter((finding) => finding.severity === "error")
       .map(describe),
-    { errors: lint.errors, warnings: lint.warnings },
-    lint.findings
+    warnings: lint.findings
       .filter((finding) => finding.severity === "warning")
       .map(describe),
+    details: { errors: lint.errors, warnings: lint.warnings },
+  };
+}
+
+/** Reports whether a version is ready to submit for App Review, and what to fix if not. */
+export async function checkVersion(
+  client: AscClient,
+  input: z.output<typeof checkInput>,
+  dependencies: LintDependencies,
+) {
+  const version = await readVersion(client, input.versionId);
+  const { appId, id: versionId, platform } = version;
+  const blocking: string[] = [];
+  const warnings: string[] = [];
+  // Adds what a check found to both lists, so their order is the order of the calls below.
+  const result = <T extends object>(
+    name: string,
+    { problems, warnings: warn, details }: Outcome<T>,
+  ) => {
+    blocking.push(...problems.map((problem) => `${name}: ${problem}`));
+    warnings.push(...warn.map((problem) => `${name}: ${problem}`));
+    const status: Status =
+      problems.length > 0 ? "fail" : warn.length > 0 ? "warn" : "pass";
+    return { status, ...details, problems: [...problems, ...warn] };
+  };
+
+  const state = result("state", checkState(version));
+  const build = result("build", checkBuild(version));
+  const reviewSubmission = result(
+    "reviewSubmission",
+    await checkReviewSubmission(client, version),
+  );
+  const metadata = result("metadata", await checkMetadata(client, version));
+
+  // The categories check uses this app info too, and the content rights check the app read below.
+  const appInfo = await readAppInfo(client, appId);
+  const appInfoCheck = result("appInfo", checkAppInfo(appInfo, platform));
+  const { localizations } = await getScreenshots(client, { versionId });
+  const app = await readApp(client, appId);
+  const screenshots = result(
+    "screenshots",
+    checkScreenshots(localizations, platform, app.primaryLocale),
+  );
+
+  const ageRating = result("ageRating", await checkAgeRating(client, appId));
+  const accessibility = result(
+    "accessibility",
+    await checkAccessibility(client, appId),
+  );
+  const reviewDetails = result(
+    "reviewDetails",
+    await checkReviewDetails(client, versionId),
+  );
+  const pricing = result("pricing", await checkPricing(client, appId));
+  const availability = result(
+    "availability",
+    await checkAvailability(client, appId),
+  );
+  const categories = result("categories", checkCategories(appInfo));
+  const contentRights = result(
+    "contentRights",
+    checkContentRights(appId, app.contentRightsDeclaration),
+  );
+  const metadataLint = result(
+    "metadataLint",
+    await checkMetadataLint(
+      client,
+      { versionId, checkUrls: input.checkUrls },
+      dependencies,
+    ),
   );
 
   return {
     version: {
-      appId: version.appId,
-      versionId: version.id,
+      appId,
+      versionId,
       version: version.version,
-      platform: version.platform,
+      platform,
       state: version.state,
     },
     ready: blocking.length === 0,
@@ -410,17 +538,17 @@ export async function checkVersion(
     warnings,
     checks: {
       state,
-      build: buildCheck,
+      build,
       reviewSubmission,
-      metadata: metadataCheck,
+      metadata,
       appInfo: appInfoCheck,
-      screenshots: screenshotsCheck,
+      screenshots,
       ageRating,
       accessibility,
       reviewDetails,
-      pricing: pricingCheck,
-      availability: availabilityCheck,
-      categories: categoriesCheck,
+      pricing,
+      availability,
+      categories,
       contentRights,
       metadataLint,
     },
