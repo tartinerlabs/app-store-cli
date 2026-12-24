@@ -51,7 +51,7 @@ asc iap submit <iap-id> --app <app-id> --dry-run
 
 - Settle the product ID and type with the user first. They can't be changed, and no command deletes a product. `--family-sharable` can't be undone either.
 - `MISSING_METADATA` doesn't say what is missing. Look in `iap show` for an empty `localizations` or `prices` or a `null` availability, and in `asc iap review-screenshot <iap-id>` for a `null` screenshot.
-- `localize` works on a version: the one being prepared, or a new one once the newest is approved. If the real run prints `notCopied`, set those languages again, or the new version goes out without them.
+- `localize` works on a version: the one being prepared, or a new one once the newest is approved. If it prints `notCopied`, set those languages again, or the new version goes out without them.
 
 ## Sending products to review
 

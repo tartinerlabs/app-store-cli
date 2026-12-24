@@ -853,6 +853,38 @@ describe("localize", () => {
     expect(result.json().notCopied).toEqual(["fr-FR"]);
   });
 
+  it("should finish what a run that stopped after creating the version left", async () => {
+    // Version 2 was created empty, and saving the text then failed.
+    const { client, provider } = mock(
+      routes(["APPROVED", "PREPARE_FOR_SUBMISSION"], {
+        "IAP1-V1": [
+          localization("OLD", "en-US", "Coins", "Live"),
+          localization("OLD-FR", "fr-FR", "Pièces"),
+        ],
+        "IAP1-V2": [],
+      }),
+    );
+    const dry = await run(
+      [...localize("en-US", "Gems"), "--dry-run"],
+      provider,
+    );
+    const text = { name: "Gems", description: "Live" };
+    expect(dry.json()).toMatchObject({ changes: text, notCopied: ["fr-FR"] });
+    expect(client.post).not.toHaveBeenCalled();
+    vi.mocked(console.log).mockClear();
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith(
+      "/v2/inAppPurchaseLocalizations",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attributes: { locale: "en-US", ...text },
+        }),
+      }),
+    );
+    expect(result.json().notCopied).toEqual(["fr-FR"]);
+  });
+
   it("should start the first version of a new subscription group", async () => {
     const { client, provider } = mock(
       {
@@ -1175,6 +1207,35 @@ describe("iap submit", () => {
     });
   });
 
+  it("should refuse a draft holding another first product without an app version", async () => {
+    const others = {
+      "/v1/apps/123/inAppPurchasesV2": listOf(
+        APPROVED_IAP,
+        iap("IAP1", ["PREPARE_FOR_SUBMISSION"]),
+        iap("IAP2", ["READY_FOR_REVIEW"], "READY_TO_SUBMIT", "NON_CONSUMABLE"),
+      ),
+      "/v1/apps/123/subscriptionGroups": listOf(
+        versioned("subscriptionGroups", "G1", ["READY_FOR_REVIEW"]),
+      ),
+      "/v1/subscriptionGroups/G1/subscriptions": listOf(
+        versioned("subscriptions", "SUB1", ["READY_FOR_REVIEW"]),
+      ),
+    };
+    for (const [item, message] of [
+      [["inAppPurchaseVersion", "IAP2-V1"], "NON_CONSUMABLE in-app purchase"],
+      [["subscriptionVersion", "SUB1-V1"], "subscription"],
+    ] as [[string, string], string][]) {
+      await expectRefusal(
+        [...submit, "--with-draft-items"],
+        {
+          ...others,
+          ...drafts({ id: "RS1", platform: "IOS", items: [item] }),
+        },
+        `Review submission RS1 holds the app's first ${message}, which Apple reviews only with a new app version. Add this to the draft`,
+      );
+    }
+  });
+
   it("should submit a first purchase with the app version in the draft", async () => {
     const { client, provider } = mock(
       {
@@ -1365,6 +1426,28 @@ describe("subscriptions submit", () => {
       ["RS1", "subscriptionVersion SUB1-V1"],
     ]);
     expect(client.patch).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a draft holding the app's first purchase of a type", async () => {
+    await expectRefusal(
+      [...submit, "--with-draft-items"],
+      {
+        "/v1/apps/123/subscriptionGroups": listOf(group("G1", ["APPROVED"])),
+        "/v1/subscriptionGroups/G1/subscriptions": listOf(
+          APPROVED_SUB,
+          NEW_SUB,
+        ),
+        "/v1/apps/123/inAppPurchasesV2": listOf(
+          iap("IAP1", ["READY_FOR_REVIEW"]),
+        ),
+        ...drafts({
+          id: "RS1",
+          platform: "IOS",
+          items: [["inAppPurchaseVersion", "IAP1-V1"]],
+        }),
+      },
+      "Review submission RS1 holds the app's first CONSUMABLE in-app purchase",
+    );
   });
 
   it("should refuse a new group without a name, and another app's subscription", async () => {
