@@ -5,6 +5,7 @@ import {
   type AscResource,
   pageInfo,
 } from "../asc/client.ts";
+import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
 import {
   appIdSchema,
   commaList,
@@ -22,7 +23,6 @@ import {
   NotFoundError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { reviewDraft, submitForReview } from "./custom-pages.ts";
 import {
   EVENT_PLACEMENT_TYPES,
   listPlacements,
@@ -268,6 +268,7 @@ export async function getEvent(
 }
 
 const textSchema = z.string().trim().min(1).optional();
+
 const dateTimeSchema = z.iso
   .datetime({
     offset: true,

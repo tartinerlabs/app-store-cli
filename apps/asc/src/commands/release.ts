@@ -1,5 +1,6 @@
 import * as z from "zod";
 import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
+import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
 import { idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -10,7 +11,6 @@ import {
   PermissionError,
 } from "../utils/errors.ts";
 import { EDITABLE_STATES as APP_INFO_EDITABLE_STATES } from "./app-info.ts";
-import { reviewDraft, submitForReview } from "./custom-pages.ts";
 import { EDITABLE_STATES } from "./metadata.ts";
 import { missingReviewDetails, readReviewDetail } from "./review-details.ts";
 

@@ -12,6 +12,12 @@ import {
   type UploadOperation,
 } from "../asc/client.ts";
 import {
+  addToReview,
+  reviewDraft,
+  type ReviewItem,
+  submitForReview,
+} from "../asc/review-submission.ts";
+import {
   appIdSchema,
   commaList,
   cursorSchema,
@@ -29,20 +35,14 @@ import {
   UploadIncompleteError,
 } from "../utils/errors.ts";
 import {
-  addToReview,
-  type ReviewItem,
-  reviewDraft,
-  submitForReview,
-} from "./custom-pages.ts";
-import {
   allPages,
   dateSchema,
   equalizations,
   inlinePrices,
   nearestPricePoint,
   overridesSchema,
-  type PricePoint,
   planSchedule,
+  type PricePoint,
   priceSchema,
   readManualPrices,
   resolvePrices,
