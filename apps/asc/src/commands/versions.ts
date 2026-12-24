@@ -342,7 +342,7 @@ export async function createVersion(
     } catch (error) {
       const done = copied.map((entry) => entry.locale);
       throw new UploadIncompleteError(
-        `Version ${input.version} was created (${created.id}), but its metadata was copied only for ${done.length > 0 ? done.join(", ") : "no locale"}; set the rest with metadata set.`,
+        `Version ${input.version} was created (${created.id}), but its metadata was copied only for ${done.length > 0 ? done.join(", ") : "no locale"}. Add the missing locales with metadata push; metadata set only changes locales the version already has.`,
         { cause: error },
       );
     }

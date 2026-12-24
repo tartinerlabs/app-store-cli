@@ -1685,10 +1685,11 @@ async function previewPriceChange(
  * Prices a subscription in every territory from the base territory's price,
  * one price per territory as Apple's API takes them, with any volume
  * pricing tiers. For a live subscription, existing subscribers keep their
- * price unless `preserveCurrentPrice` is false; then Apple tells them of the
- * change, and asks for their consent to an increase where the law requires
- * it. The dry run shows Apple's preview of that change for each territory
- * already priced.
+ * price after an increase unless `preserveCurrentPrice` is false; then Apple
+ * tells them of the change, and asks for their consent where the law requires
+ * it. After a decrease, Apple renews them at the lower price either way. The
+ * dry run shows Apple's preview of that change for each territory already
+ * priced.
  */
 export async function priceSubscription(
   client: AscClient,
@@ -1931,7 +1932,7 @@ export const submitSubscriptionInput = z.object({
   dryRun: z.boolean().default(false),
 });
 
-/** Submits a subscription for review; a group's first subscription goes with the next app version. */
+/** Submits a subscription for review. Apple requires an app's first one to go with a new app version, which is not checked. */
 export async function submitSubscription(
   client: AscClient,
   input: z.output<typeof submitSubscriptionInput>,

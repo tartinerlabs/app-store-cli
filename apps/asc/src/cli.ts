@@ -1103,7 +1103,7 @@ export function createProgram(
     .option("--platform <platform>", "IOS, MAC_OS, TV_OS or VISION_OS", "IOS")
     .option(
       "--sync-screenshots",
-      "also remove and reorder screenshots and previews to match the folder",
+      "also remove and reorder screenshots and previews to match the folder; a folder pulled with --no-media removes them all",
     )
     .option("--ignore-lint", "push even when the lint finds errors")
     .option(
@@ -1768,7 +1768,7 @@ export function createProgram(
   subscriptions
     .command("price")
     .description(
-      "Price a subscription in every territory from the base territory's price, using Apple's equalized price points, with any territories priced by hand or, for a multiseat subscription, volume pricing tiers that Apple equalizes. Existing subscribers keep their price unless --no-preserve-current-price; then Apple tells them, and asks for consent to an increase where required. With --dry-run, prints the current, scheduled and new prices, with Apple's preview of how each change affects existing subscribers.",
+      "Price a subscription in every territory from the base territory's price, using Apple's equalized price points, with any territories priced by hand or, for a multiseat subscription, volume pricing tiers that Apple equalizes. Territories already priced by hand get the equalized price too unless repeated with --override. After an increase, existing subscribers keep their price unless --no-preserve-current-price; then Apple tells them, and asks for consent where required. After a decrease, Apple always renews them at the lower price, and once in effect it cannot be reversed. With --dry-run, prints the current, scheduled and new prices, with Apple's preview of how each change affects existing subscribers.",
     )
     .argument(
       "<subscription-id>",
@@ -1785,7 +1785,7 @@ export function createProgram(
     .option("--start-date <date>", "when the new price starts (default: now)")
     .option(
       "--no-preserve-current-price",
-      "move existing subscribers to the new price too",
+      "after an increase, move existing subscribers to the new price too",
     )
     .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
@@ -1873,7 +1873,7 @@ export function createProgram(
   subscriptions
     .command("submit")
     .description(
-      "Submit a subscription for review. A group's first subscription is reviewed with the next app version submitted. With --dry-run, prints the subscription and its state.",
+      "Submit a subscription for review. Apple requires an app's first subscription to be submitted with a new app version, which this command does not check. With --dry-run, prints the subscription and its state.",
     )
     .argument(
       "<subscription-id>",
@@ -1985,6 +1985,9 @@ export function createProgram(
       );
     });
 
+  const OFFER_ID =
+    "the offer's id from subscriptions offers, not its offerId or offerCode";
+
   const promo = offers
     .command("promo")
     .description(
@@ -2019,7 +2022,7 @@ export function createProgram(
     .description(
       "Replace a paid promotional offer's prices. With --dry-run, prints the offer and its new prices.",
     )
-    .argument("<offer-id>", "offer id from subscriptions offers")
+    .argument("<offer-id>", OFFER_ID)
     .option(...PRICE_OPTIONS.base)
     .option(...PRICE_OPTIONS.price)
     .option(...PRICE_OPTIONS.override, collectList)
@@ -2036,7 +2039,7 @@ export function createProgram(
   promo
     .command("delete")
     .description("Delete a promotional offer. With --dry-run, prints it.")
-    .argument("<offer-id>", "offer id from subscriptions offers")
+    .argument("<offer-id>", OFFER_ID)
     .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
@@ -2228,7 +2231,7 @@ export function createProgram(
       .description(
         "Change a win-back offer's eligibility, dates, priority or promotion. With --dry-run, prints the current and new values.",
       )
-      .argument("<offer-id>", "offer id from subscriptions offers"),
+      .argument("<offer-id>", OFFER_ID),
   )
     .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
@@ -2243,7 +2246,7 @@ export function createProgram(
   winBack
     .command("delete")
     .description("Delete a win-back offer. With --dry-run, prints it.")
-    .argument("<offer-id>", "offer id from subscriptions offers")
+    .argument("<offer-id>", OFFER_ID)
     .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
@@ -4540,7 +4543,7 @@ export function createProgram(
   signing
     .command("uninstall")
     .description(
-      "macOS only: remove a keychain made by signing install from the search list and delete it. Never deletes the login keychain. With --dry-run, prints the keychain.",
+      "macOS only: remove a keychain, such as one made by signing install, from the search list and delete it with everything in it. It deletes whichever keychain file is named, except the login keychain. With --dry-run, prints the keychain.",
     )
     .option(...KEYCHAIN)
     .option(...DRY_RUN)

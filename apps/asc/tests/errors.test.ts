@@ -35,6 +35,12 @@ describe("classifyError", () => {
     });
   });
 
+  it("should not blame the app ID for every resource that is not found", () => {
+    const { message } = classifyError(appleError(404, "NOT_FOUND"));
+    expect(message).toContain("an id may be wrong or of another kind");
+    expect(message).not.toContain("app ID");
+  });
+
   it("should classify by code prefix when the status is unusual", () => {
     expect(classifyError(appleError(418, "RATE_LIMIT_EXCEEDED")).kind).toBe(
       "quota",

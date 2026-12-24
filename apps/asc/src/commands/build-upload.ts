@@ -277,27 +277,35 @@ export async function uploadBuild(
     );
   }
 
-  const { data: committed } = await client.get<{
-    data: AscResource<BuildUploadAttributes>;
-  }>(`/v1/buildUploads/${upload.id}`, { include: "build" });
-  const result = {
-    dryRun: false,
-    action: "upload",
-    ...planned,
-    upload: shapeUpload(committed),
-  };
-  if (!input.wait) return result;
-  const build = await waitForBuild(
-    client,
-    {
-      appId: input.appId,
-      buildNumber: input.buildNumber,
-      appVersion: input.version,
-      platform: binary.platform,
-      timeout: input.timeout,
-      interval: input.interval,
-    },
-    wait,
-  );
-  return { ...result, build };
+  try {
+    const { data: committed } = await client.get<{
+      data: AscResource<BuildUploadAttributes>;
+    }>(`/v1/buildUploads/${upload.id}`, { include: "build" });
+    const result = {
+      dryRun: false,
+      action: "upload",
+      ...planned,
+      upload: shapeUpload(committed),
+    };
+    if (!input.wait) return result;
+    const build = await waitForBuild(
+      client,
+      {
+        appId: input.appId,
+        buildNumber: input.buildNumber,
+        appVersion: input.version,
+        platform: binary.platform,
+        timeout: input.timeout,
+        interval: input.interval,
+      },
+      wait,
+    );
+    return { ...result, build };
+  } catch (error) {
+    // The cause may say to retry, which here would send the file again.
+    throw new UploadIncompleteError(
+      `The file is already uploaded (build upload ${upload.id}), so do not upload it again. Follow the build with: builds wait ${input.appId} --build-number ${input.buildNumber} --app-version ${input.version} --platform ${binary.platform}`,
+      { cause: error },
+    );
+  }
 }

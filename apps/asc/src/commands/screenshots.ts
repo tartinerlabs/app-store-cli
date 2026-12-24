@@ -627,12 +627,18 @@ export function showPlanned(files: PlannedFile[]) {
   );
 }
 
-/** Uploads each planned file to the app's asset library and places it on its localization, in order. */
+/**
+ * Uploads each planned file to the app's asset library and places it on its
+ * localization, in order. `rerunSkipsPlaced` says that the command, run
+ * again, skips the files already placed, which changes the advice given when
+ * a file fails.
+ */
 export async function placeFiles(
   client: AscClient,
   appId: string,
   target: Pick<UploadTarget, "localizationType" | "relationship">,
   files: PlannedFile[],
+  { rerunSkipsPlaced = false } = {},
 ) {
   const { data: library } = await client.get<{ data: AscResource }>(
     `/v1/apps/${appId}/assetLibrary`,
@@ -672,13 +678,19 @@ export async function placeFiles(
         placementId: placement.data.id,
       });
     } catch (error) {
-      // A rerun adds every file again, so say which ones are already placed.
+      // Most commands add every file again on a rerun, so say which ones are already placed.
       const placed = uploaded.map(
         ({ locale, file: name, placementId }) =>
           `${locale}/${name} (${placementId})`,
       );
+      const before =
+        placed.length === 0
+          ? "Nothing was placed before it."
+          : rerunSkipsPlaced
+            ? `Already placed: ${placed.join(", ")}.`
+            : `Already placed, so leave them out of a rerun: ${placed.join(", ")}.`;
       throw new UploadIncompleteError(
-        `Stopped at ${file.locale}/${file.file}, whose file may be left in the app's asset library without a placement. ${placed.length > 0 ? `Already placed, so leave them out of a rerun: ${placed.join(", ")}.` : "Nothing was placed before it."}`,
+        `Stopped at ${file.locale}/${file.file}, whose file may be left in the app's asset library without a placement. ${before}${rerunSkipsPlaced ? " Run the command again with the folder unchanged to finish; it skips what is already there." : ""}`,
         { cause: error },
       );
     }

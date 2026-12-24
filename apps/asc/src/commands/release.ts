@@ -384,8 +384,13 @@ export async function submitVersion(
   }
   const open = await openSubmission(client, version);
   if (open) {
+    const next = CANCELLABLE_STATES.has(open.state ?? "")
+      ? "To change the version, cancel the submission with versions cancel-review first."
+      : open.state === "UNRESOLVED_ISSUES"
+        ? "Resubmit it in App Store Connect; versions cancel-review cannot cancel it."
+        : "Wait until it is cancelled, then submit the version again.";
     throw new NotEditableError(
-      `Version ${version.version} is already in review submission ${open.id}, which is ${open.state}. Cancel it with versions cancel-review, or resolve it in App Store Connect.`,
+      `Version ${version.version} is already in review submission ${open.id}, which is ${open.state}. ${next}`,
     );
   }
   const ageRating = await missingAgeRatingAnswers(client, version.appId);
@@ -477,7 +482,7 @@ export async function cancelReview(
     throw new NotEditableError(
       submission.state === "CANCELING"
         ? `Review submission ${submission.id} is already being cancelled.`
-        : `Review submission ${submission.id} is ${submission.state}, so it can no longer be cancelled; a rejected version can be changed and resubmitted.`,
+        : `Review submission ${submission.id} is ${submission.state}, so it can no longer be cancelled; change the rejected version and resubmit it in App Store Connect.`,
     );
   }
   const items = await client.get<AscDocument<unknown>>(

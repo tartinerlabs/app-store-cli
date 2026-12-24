@@ -12,6 +12,7 @@ import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { createProgram, type ProgramOptions } from "../src/cli.ts";
+import { AscApiError } from "../src/utils/errors.ts";
 
 /** Runs the CLI, capturing stdout, stderr and the exit code. */
 async function run(
@@ -510,6 +511,33 @@ describe("metadata push", () => {
         ],
       },
     });
+  });
+
+  it("says to run the same push again when a file fails", async () => {
+    await writeListing({ "en-US": {} }, "2025 Example Ltd", [
+      "en-US/IPHONE_67-01-home.png",
+      "en-US/IPHONE_67-02-menu.png",
+    ]);
+    const { client, post } = listingClient();
+    const answer = post.getMockImplementation();
+    let placements = 0;
+    post.mockImplementation((path) =>
+      path === "/v1/appAssetLibraryPlacements" && ++placements === 2
+        ? Promise.reject(new AscApiError(503, undefined))
+        : (answer?.(path) as never),
+    );
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Stopped at en-US/IPHONE_67-02-menu.png");
+    expect(result.stderr).toMatch(
+      /Already placed: en-US\/IPHONE_67-01-home\.png \(NEW\d+\)\. Run the command again with the folder unchanged/,
+    );
+    // Taking placed files out of the folder deletes them with --sync-screenshots.
+    expect(result.stderr).not.toContain("leave them out");
   });
 
   it("stops on lint errors before reading App Store Connect", async () => {

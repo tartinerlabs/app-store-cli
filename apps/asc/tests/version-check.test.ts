@@ -332,7 +332,7 @@ describe("versions check", () => {
       "appInfo: en-US has no privacyPolicyUrl; use app-info set AI2.",
       "screenshots: en-US has no screenshots; use screenshots upload.",
       "reviewDetails: contactFirstName, contactLastName, contactPhone, contactEmail blank; use review-details set.",
-      "pricing: the app has no price set; set one in App Store Connect.",
+      "pricing: the app has no price set; use pricing set.",
       "availability: the app is not available in any territory; use availability set.",
     ]);
   });
