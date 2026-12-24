@@ -34,8 +34,7 @@ import {
  *
  * Attributes are copied from Apple's responses through an allowlist rather
  * than asked for with sparse fieldsets, so an attribute Apple renames or
- * drops leaves a gap instead of failing the request. Offer code redemption
- * codes are never read: offer codes are listed with their counts only.
+ * drops leaves a gap instead of failing the request.
  */
 
 export type Attributes = Record<string, unknown>;

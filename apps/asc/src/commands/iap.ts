@@ -63,7 +63,9 @@ import { InvalidInputError } from "../utils/errors.ts";
  * localizations, availability, current prices by territory and offer codes,
  * and creating, changing and submitting them. Subscriptions are in
  * `subscriptions.ts` and their offers in `subscription-offers.ts`; what
- * both kinds of product share is in `src/asc/purchases.ts`.
+ * both kinds of product share is in `src/asc/purchases.ts`. Offer code
+ * redemption codes are never read: offer codes are listed with their counts
+ * only.
  */
 
 export const IAP_TYPES = [
