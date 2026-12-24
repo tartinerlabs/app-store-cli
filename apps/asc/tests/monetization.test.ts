@@ -275,55 +275,6 @@ describe("iap writes", () => {
     expect(result.exitCode).toBe(1);
   });
 
-  it("should update an existing locale and create a new one", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1/inAppPurchaseLocalizations": list([
-        {
-          type: "inAppPurchaseLocalizations",
-          id: "L1",
-          attributes: { locale: "en-US", name: "Coins", description: "Old" },
-        },
-      ]),
-    });
-    await run(
-      [
-        "iap",
-        "localize",
-        "IAP1",
-        "--locale",
-        "en-US",
-        "--name",
-        "Coins",
-        "--description",
-        "New",
-      ],
-      provider,
-    );
-    expect(client.patch).toHaveBeenCalledWith(
-      "/v1/inAppPurchaseLocalizations/L1",
-      {
-        data: {
-          type: "inAppPurchaseLocalizations",
-          id: "L1",
-          attributes: { description: "New" },
-        },
-      },
-    );
-    await run(
-      ["iap", "localize", "IAP1", "--locale", "fr-FR", "--name", "Pièces"],
-      provider,
-    );
-    expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseLocalizations", {
-      data: {
-        type: "inAppPurchaseLocalizations",
-        attributes: { locale: "fr-FR", name: "Pièces" },
-        relationships: {
-          inAppPurchaseV2: { data: { type: "inAppPurchases", id: "IAP1" } },
-        },
-      },
-    });
-  });
-
   it("should match the nearest price point and send the whole schedule", async () => {
     const { client, provider } = mock({
       "/v2/inAppPurchases/IAP1/iapPriceSchedule": {
@@ -746,6 +697,311 @@ async function expectRefusal(
     expect(client.patch).not.toHaveBeenCalled();
   }
 }
+
+describe("localize", () => {
+  const localization = (
+    id: string,
+    locale: string,
+    name: string,
+    description?: string,
+  ) => ({ type: "x", id, attributes: { locale, name, description } });
+  /** IAP1 with its versions, and each version's localizations by version id. */
+  const routes = (
+    states: string[],
+    texts: Record<string, ReturnType<typeof localization>[]>,
+  ) => ({
+    "/v2/inAppPurchases/IAP1/versions": list(
+      versioned("inAppPurchases", "IAP1", states).versions,
+    ),
+    ...Object.fromEntries(
+      Object.entries(texts).map(([id, items]) => [
+        `/v1/inAppPurchaseVersions/${id}/localizations`,
+        list(items),
+      ]),
+    ),
+  });
+  const localize = (locale: string, name: string) => [
+    "iap",
+    "localize",
+    "IAP1",
+    "--locale",
+    locale,
+    "--name",
+    name,
+  ];
+
+  it.each(["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED"])(
+    "should change and add locales in a version that is %s",
+    async (state) => {
+      const { client, provider } = mock(
+        routes(["APPROVED", state], {
+          "IAP1-V1": [localization("OLD", "en-US", "Coins", "Live")],
+          "IAP1-V2": [localization("L1", "en-US", "Coins", "Draft")],
+        }),
+      );
+      await run(
+        [...localize("en-US", "Coins"), "--description", "New"],
+        provider,
+      );
+      expect(client.patch).toHaveBeenCalledWith(
+        "/v2/inAppPurchaseLocalizations/L1",
+        {
+          data: {
+            type: "inAppPurchaseLocalizations",
+            id: "L1",
+            attributes: { description: "New" },
+          },
+        },
+      );
+      expect(client.post).not.toHaveBeenCalled();
+      await run(localize("fr-FR", "Pièces"), provider);
+      expect(client.post).toHaveBeenCalledTimes(1);
+      expect(client.post).toHaveBeenCalledWith(
+        "/v2/inAppPurchaseLocalizations",
+        {
+          data: {
+            type: "inAppPurchaseLocalizations",
+            attributes: { locale: "fr-FR", name: "Pièces" },
+            relationships: {
+              version: {
+                data: { type: "inAppPurchaseVersions", id: "IAP1-V2" },
+              },
+            },
+          },
+        },
+      );
+    },
+  );
+
+  const NEW_VERSION = {
+    "POST /v1/inAppPurchaseVersions": {
+      data: {
+        type: "inAppPurchaseVersions",
+        id: "IAP1-V2",
+        attributes: { version: 2, state: "PREPARE_FOR_SUBMISSION" },
+      },
+    },
+  };
+
+  it("should start a new version when the newest is approved", async () => {
+    const { client, provider } = mock(
+      routes(["APPROVED"], {
+        "IAP1-V1": [localization("OLD", "en-US", "Coins", "Live")],
+        "IAP1-V2": [localization("COPY", "en-US", "Coins", "Live")],
+      }),
+      NEW_VERSION,
+    );
+    const dry = await run(
+      [...localize("en-US", "Gems"), "--dry-run"],
+      provider,
+    );
+    expect(dry.json()).toMatchObject({
+      dryRun: true,
+      version: { id: "IAP1-V1", version: 1, state: "APPROVED" },
+      newVersion: true,
+      current: { id: "OLD", name: "Coins", description: "Live" },
+      changes: { name: "Gems" },
+    });
+    expect(client.post).not.toHaveBeenCalled();
+
+    vi.mocked(console.log).mockClear();
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseVersions", {
+      data: {
+        type: "inAppPurchaseVersions",
+        relationships: {
+          inAppPurchase: { data: { type: "inAppPurchases", id: "IAP1" } },
+        },
+      },
+    });
+    expect(client.patch).toHaveBeenCalledWith(
+      "/v2/inAppPurchaseLocalizations/COPY",
+      expect.objectContaining({
+        data: expect.objectContaining({ attributes: { name: "Gems" } }),
+      }),
+    );
+    expect(result.json()).toMatchObject({
+      dryRun: false,
+      createdVersion: { id: "IAP1-V2", version: 2 },
+      id: "COPY",
+    });
+    expect(result.json()).not.toHaveProperty("notCopied");
+  });
+
+  it("should keep the old description and name the locales a new version did not copy", async () => {
+    const { client, provider } = mock(
+      routes(["APPROVED"], {
+        "IAP1-V1": [
+          localization("OLD", "en-US", "Coins", "Live"),
+          localization("OLD-FR", "fr-FR", "Pièces"),
+        ],
+        "IAP1-V2": [],
+      }),
+      NEW_VERSION,
+    );
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(client.patch).not.toHaveBeenCalled();
+    expect(client.post).toHaveBeenLastCalledWith(
+      "/v2/inAppPurchaseLocalizations",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attributes: { locale: "en-US", name: "Gems", description: "Live" },
+        }),
+      }),
+    );
+    expect(result.json().notCopied).toEqual(["fr-FR"]);
+  });
+
+  it("should start the first version of a new subscription group", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/subscriptionGroups/G1/versions": list([]),
+        "/v1/subscriptionGroupVersions/GV1/localizations": list([]),
+      },
+      {
+        "POST /v1/subscriptionGroupVersions": {
+          data: { type: "subscriptionGroupVersions", id: "GV1" },
+        },
+      },
+    );
+    const result = await run(
+      [
+        "subscriptions",
+        "group",
+        "localize",
+        "G1",
+        "--locale",
+        "en-US",
+        "--name",
+        "Premium",
+      ],
+      provider,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(client.post).toHaveBeenCalledWith("/v1/subscriptionGroupVersions", {
+      data: {
+        type: "subscriptionGroupVersions",
+        relationships: {
+          subscriptionGroup: { data: { type: "subscriptionGroups", id: "G1" } },
+        },
+      },
+    });
+    expect(client.post).toHaveBeenLastCalledWith(
+      "/v2/subscriptionGroupLocalizations",
+      {
+        data: {
+          type: "subscriptionGroupLocalizations",
+          attributes: { locale: "en-US", name: "Premium" },
+          relationships: {
+            version: { data: { type: "subscriptionGroupVersions", id: "GV1" } },
+          },
+        },
+      },
+    );
+  });
+
+  it("should start a new version of an approved subscription", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/subscriptions/SUB1/versions": list(
+          versioned("subscriptions", "SUB1", ["APPROVED"]).versions,
+        ),
+        "/v1/subscriptionVersions/SUB1-V1/localizations": list([
+          localization("OLD", "en-US", "Monthly", "Live"),
+        ]),
+        "/v1/subscriptionVersions/SUB1-V2/localizations": list([]),
+      },
+      {
+        "POST /v1/subscriptionVersions": {
+          data: { type: "subscriptionVersions", id: "SUB1-V2" },
+        },
+      },
+    );
+    const args = [
+      "subscriptions",
+      "localize",
+      "SUB1",
+      "--locale",
+      "en-US",
+      "--name",
+      "Pro",
+    ];
+    await run([...args, "--dry-run"], provider);
+    expect(client.post).not.toHaveBeenCalled();
+    await run(args, provider);
+    expect(vi.mocked(client.post).mock.calls).toEqual([
+      [
+        "/v1/subscriptionVersions",
+        {
+          data: {
+            type: "subscriptionVersions",
+            relationships: {
+              subscription: { data: { type: "subscriptions", id: "SUB1" } },
+            },
+          },
+        },
+      ],
+      [
+        "/v2/subscriptionLocalizations",
+        {
+          data: {
+            type: "subscriptionLocalizations",
+            attributes: { locale: "en-US", name: "Pro", description: "Live" },
+            relationships: {
+              version: {
+                data: { type: "subscriptionVersions", id: "SUB1-V2" },
+              },
+            },
+          },
+        },
+      ],
+    ]);
+  });
+
+  it("should not start a version when nothing changes", async () => {
+    const { client, provider } = mock(
+      routes(["APPROVED"], {
+        "IAP1-V1": [localization("OLD", "en-US", "Coins")],
+      }),
+    );
+    const result = await run(localize("en-US", "Coins"), provider);
+    expect(result.exitCode).toBe(0);
+    expect(result.json()).toMatchObject({ newVersion: false, changes: {} });
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a version that is in a review submission", async () => {
+    for (const [state, message] of [
+      ["READY_FOR_REVIEW", "Remove it from the review submission"],
+      ["IN_REVIEW", "Wait until App Review finishes"],
+    ] as const) {
+      await expectRefusal(
+        localize("en-US", "Gems"),
+        routes([state], { "IAP1-V1": [] }),
+        message,
+      );
+    }
+  });
+
+  it("should name the version it created when the text is not saved", async () => {
+    const { provider } = mock(
+      routes(["APPROVED"], { "IAP1-V1": [], "IAP1-V2": [] }),
+      {
+        ...NEW_VERSION,
+        "POST /v2/inAppPurchaseLocalizations": new AscApiError(409, {
+          errors: [{ code: "ENTITY_ERROR", detail: "Too long." }],
+        }),
+      },
+    );
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Too long.");
+    expect(result.stderr).toContain(
+      "Version 2 (IAP1-V2) of in-app purchase IAP1 was created, but its en-US text was not saved",
+    );
+  });
+});
 
 describe("iap submit", () => {
   const submit = ["iap", "submit", "IAP1", "--app", "123"];

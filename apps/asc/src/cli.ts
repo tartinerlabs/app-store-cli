@@ -1441,7 +1441,7 @@ export function createProgram(
   iap
     .command("show")
     .description(
-      "One in-app purchase: its review state, localizations, availability, base territory, the prices in effect today in each territory, and its offer codes with their counts (never the codes).",
+      "One in-app purchase: its review state, versions and their states, the newest version's localizations, availability, base territory, the prices in effect today in each territory, and its offer codes with their counts (never the codes).",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .action(async (iapId: string, _options, command: Command) => {
@@ -1461,7 +1461,7 @@ export function createProgram(
   subscriptions
     .command("show")
     .description(
-      "One subscription: its review state, localizations, availability, the price in effect today and scheduled changes in each territory, introductory offers that have not ended, promotional offers, offer codes with their counts (never the codes) and win-back offers that have not ended.",
+      "One subscription: its review state, versions and their states, the newest version's localizations, availability, the price in effect today and scheduled changes in each territory, introductory offers that have not ended, promotional offers, offer codes with their counts (never the codes) and win-back offers that have not ended.",
     )
     .argument(
       "<subscription-id>",
@@ -1537,7 +1537,7 @@ export function createProgram(
   iap
     .command("localize")
     .description(
-      "Set one locale's display name and description of an in-app purchase, adding the locale if it is new. With --dry-run, prints the current and new values.",
+      "Set one locale's display name and description of an in-app purchase, adding the locale if it is new. The change goes into the version being prepared or, when the newest is approved, a new one, and reaches customers after iap submit and App Review. With --dry-run, prints the current and new values.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option("--locale <locale>", "such as en-US (required)")
@@ -1695,7 +1695,7 @@ export function createProgram(
   group
     .command("localize")
     .description(
-      "Set one locale's display name of a subscription group, and the app name shown with it. With --dry-run, prints the current and new values.",
+      "Set one locale's display name of a subscription group, and the app name shown with it, in the version being prepared or, when the newest is approved, a new one. A new group goes to review with its first subscription; submit a later change in App Store Connect. With --dry-run, prints the current and new values.",
     )
     .argument("<group-id>", "group id from the subscriptions command")
     .option("--locale <locale>", "such as en-US (required)")
@@ -1771,7 +1771,7 @@ export function createProgram(
   subscriptions
     .command("localize")
     .description(
-      "Set one locale's display name and description of a subscription, adding the locale if it is new. With --dry-run, prints the current and new values.",
+      "Set one locale's display name and description of a subscription, adding the locale if it is new. The change goes into the version being prepared or, when the newest is approved, a new one, and reaches customers after subscriptions submit and App Review. With --dry-run, prints the current and new values.",
     )
     .argument(
       "<subscription-id>",

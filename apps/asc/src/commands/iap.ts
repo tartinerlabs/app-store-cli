@@ -118,7 +118,7 @@ const SUBSCRIPTION_KEYS = [
   "reviewNote",
 ] as const;
 
-const LOCALIZATION_KEYS = ["locale", "name", "description", "state"] as const;
+const LOCALIZATION_KEYS = ["locale", "name", "description"] as const;
 
 /** In-app purchase offer code settings and counts; never the codes. */
 const IAP_OFFER_CODE_KEYS = [
@@ -268,6 +268,8 @@ interface VersionKind {
   /** The review submission item's relationship to the version. */
   reviewItem: ReviewItem["relationship"];
   localizationType: string;
+  /** The text of a localization. */
+  fields: readonly string[];
   /** The command that changes its text. */
   localize: string;
 }
@@ -280,6 +282,7 @@ const IAP_KIND: VersionKind = {
   versionType: "inAppPurchaseVersions",
   reviewItem: "inAppPurchaseVersion",
   localizationType: "inAppPurchaseLocalizations",
+  fields: ["name", "description"],
   localize: "iap localize",
 };
 
@@ -291,6 +294,7 @@ const SUBSCRIPTION_KIND: VersionKind = {
   versionType: "subscriptionVersions",
   reviewItem: "subscriptionVersion",
   localizationType: "subscriptionLocalizations",
+  fields: ["name", "description"],
   localize: "subscriptions localize",
 };
 
@@ -302,6 +306,7 @@ const GROUP_KIND: VersionKind = {
   versionType: "subscriptionGroupVersions",
   reviewItem: "subscriptionGroupVersion",
   localizationType: "subscriptionGroupLocalizations",
+  fields: ["name", "customAppName"],
   localize: "subscriptions group localize",
 };
 
@@ -331,6 +336,43 @@ function includedVersions(
     .filter((item) => ids.has(item.id))
     .map(shapeVersion)
     .sort(newestFirst);
+}
+
+/** A product's or group's versions, newest first. */
+async function listVersions(
+  client: AscClient,
+  kind: VersionKind,
+  id: string,
+): Promise<ProductVersion[]> {
+  const { data } = await readList(client, `${kind.path}/${id}/versions`);
+  return data.map(shapeVersion).sort(newestFirst);
+}
+
+async function listLocalizations(
+  client: AscClient,
+  kind: VersionKind,
+  versionId: string,
+) {
+  const { data } = await readList(
+    client,
+    `/v1/${kind.versionType}/${versionId}/localizations`,
+  );
+  return data;
+}
+
+/** A product's versions and states, and the newest version's text. */
+async function readText(client: AscClient, kind: VersionKind, id: string) {
+  const versions = await listVersions(client, kind, id);
+  const localizations = versions[0]
+    ? await listLocalizations(client, kind, versions[0].id)
+    : [];
+  return {
+    versions,
+    localizations: localizations.map((item) => ({
+      id: item.id,
+      ...pick(item, LOCALIZATION_KEYS),
+    })),
+  };
 }
 
 export const iapListInput = z.object({
@@ -364,9 +406,9 @@ export async function listIaps(
 export const iapInput = z.object({ iapId: idSchema("iap") });
 
 /**
- * One in-app purchase with its localizations, availability, the prices in
- * effect today in each territory, the base territory, and its offer codes
- * with their counts.
+ * One in-app purchase with its versions, the newest version's
+ * localizations, availability, the prices in effect today in each
+ * territory, the base territory, and its offer codes with their counts.
  */
 export async function getIap(
   client: AscClient,
@@ -374,10 +416,7 @@ export async function getIap(
 ) {
   const base = `/v2/inAppPurchases/${input.iapId}`;
   const { data } = await client.get<{ data: AscResource<Attributes> }>(base);
-  const localizations = await readList(
-    client,
-    `${base}/inAppPurchaseLocalizations`,
-  );
+  const text = await readText(client, IAP_KIND, input.iapId);
   const availability = await readAvailability(
     client,
     `${base}/inAppPurchaseAvailability`,
@@ -389,10 +428,7 @@ export async function getIap(
   );
   return {
     inAppPurchase: shapeIap(data),
-    localizations: localizations.data.map((item) => ({
-      id: item.id,
-      ...pick(item, LOCALIZATION_KEYS),
-    })),
+    ...text,
     availability,
     ...prices,
     offerCodes: (offerCodes?.data ?? []).map((item) => ({
@@ -509,10 +545,10 @@ export const subscriptionInput = z.object({
 });
 
 /**
- * One subscription with its localizations, availability, the price in effect
- * today and any scheduled change in each territory, introductory offers in
- * effect or scheduled, promotional offers, offer codes with their counts and
- * win-back offers that have not ended.
+ * One subscription with its versions, the newest version's localizations,
+ * availability, the price in effect today and any scheduled change in each
+ * territory, introductory offers in effect or scheduled, promotional offers,
+ * offer codes with their counts and win-back offers that have not ended.
  */
 export async function getSubscription(
   client: AscClient,
@@ -521,10 +557,7 @@ export async function getSubscription(
   const base = `/v1/subscriptions/${input.subscriptionId}`;
   const on = today();
   const { data } = await client.get<{ data: AscResource<Attributes> }>(base);
-  const localizations = await readList(
-    client,
-    `${base}/subscriptionLocalizations`,
-  );
+  const text = await readText(client, SUBSCRIPTION_KIND, input.subscriptionId);
   const availability = await readPlanAvailabilities(client, base);
   const prices = await readSubscriptionPrices(client, input.subscriptionId, on);
   const introductory = await readList(client, `${base}/introductoryOffers`, {
@@ -537,10 +570,7 @@ export async function getSubscription(
   );
   return {
     subscription: shapeSubscription(data),
-    localizations: localizations.data.map((item) => ({
-      id: item.id,
-      ...pick(item, LOCALIZATION_KEYS),
-    })),
+    ...text,
     availability,
     ...prices,
     introductoryOffers: sortByTerritory(
@@ -820,59 +850,131 @@ export async function setIap(
 }
 
 interface LocalizeTarget {
-  listPath: string;
-  type: string;
-  parent: { relationship: string; type: string; id: string };
+  kind: VersionKind;
+  id: string;
   locale: string;
   values: Record<string, string | undefined>;
   dryRun: boolean;
 }
 
-/** Creates the locale's localization, or changes the one that exists. */
+/**
+ * Version states that accept changes of text.
+ *
+ * Assumption: Apple's guides call only PREPARE_FOR_SUBMISSION open for
+ * editing, but App Store Connect edits a rejected or withdrawn version too,
+ * and Apple refuses a new version while one of those exists.
+ */
+const EDITABLE_STATES = new Set([
+  "PREPARE_FOR_SUBMISSION",
+  "DEVELOPER_REJECTED",
+  "REJECTED",
+]);
+
+/**
+ * Creates the locale's localization, or changes the one that exists, in the
+ * newest version, or in a new one when the newest is approved.
+ */
 async function localize(client: AscClient, target: LocalizeTarget) {
-  const list = await readList(client, target.listPath);
-  const existing = list.data.find(
-    (item) => item.attributes?.locale === target.locale,
-  );
+  const { kind, id, locale } = target;
+  const [latest] = await listVersions(client, kind, id);
+  const newVersion = !latest || RELEASED_STATES.has(String(latest.state));
+  if (!newVersion && !EDITABLE_STATES.has(String(latest.state))) {
+    throw new NotEditableError(
+      `${kind.label} ${id} has version ${latest.version}, which is ${latest.state}, so its text cannot change. ${
+        latest.state === "READY_FOR_REVIEW"
+          ? "Remove it from the review submission being prepared in App Store Connect first."
+          : WAIT_FOR_REVIEW
+      }`,
+    );
+  }
+  const before = latest ? await listLocalizations(client, kind, latest.id) : [];
+  const inLocale = (items: typeof before) =>
+    items.find((item) => item.attributes?.locale === locale);
+  const existing = inLocale(before);
   const values = Object.fromEntries(
     Object.entries(target.values).filter(([, value]) => value !== undefined),
   );
   const changed = existing
     ? changes(existing.attributes ?? {}, values)
     : values;
+  const anyChange = Object.keys(changed).length > 0;
   const plan = {
-    locale: target.locale,
+    locale,
     action: existing ? "update" : "create",
+    version: latest ?? null,
+    newVersion: newVersion && anyChange,
     current: existing
       ? { id: existing.id, ...(existing.attributes ?? {}) }
       : null,
     changes: changed,
   };
-  if (target.dryRun || Object.keys(changed).length === 0) {
-    return { dryRun: target.dryRun, ...plan };
-  }
-  if (existing) {
-    await client.patch(`/v1/${target.type}/${existing.id}`, {
-      data: { type: target.type, id: existing.id, attributes: changed },
+  if (target.dryRun || !anyChange) return { dryRun: target.dryRun, ...plan };
+
+  /** Changes the localization `current` of a version, or adds one to it. */
+  const save = async (versionId: string, current: typeof existing) => {
+    const type = kind.localizationType;
+    if (current) {
+      await client.patch(`/v2/${type}/${current.id}`, {
+        data: { type, id: current.id, attributes: changed },
+      });
+      return current.id;
+    }
+    const { data } = await client.post<{ data: AscResource }>(`/v2/${type}`, {
+      data: {
+        type,
+        // Keeps the old text of a field that was not given.
+        attributes: {
+          locale,
+          ...Object.fromEntries(
+            kind.fields.flatMap((field) => {
+              const value = existing?.attributes?.[field];
+              return value ? [[field, value]] : [];
+            }),
+          ),
+          ...values,
+        },
+        relationships: { version: relationship(kind.versionType, versionId) },
+      },
     });
-    return { dryRun: false, ...plan, id: existing.id };
+    return data.id;
+  };
+  if (!newVersion) {
+    return { dryRun: false, ...plan, id: await save(latest.id, existing) };
   }
-  const { data } = await client.post<{ data: AscResource }>(
-    `/v1/${target.type}`,
+  const { data } = await client.post<{ data: AscResource<Attributes> }>(
+    `/v1/${kind.versionType}`,
     {
       data: {
-        type: target.type,
-        attributes: { locale: target.locale, ...changed },
-        relationships: {
-          [target.parent.relationship]: relationship(
-            target.parent.type,
-            target.parent.id,
-          ),
-        },
+        type: kind.versionType,
+        relationships: { [kind.parent]: relationship(kind.type, id) },
       },
     },
   );
-  return { dryRun: false, ...plan, id: data.id };
+  const version = shapeVersion(data);
+  try {
+    // Unverified: Apple says a new version captures the current text, so
+    // what it did not copy is reported instead of being lost unseen.
+    const copied = await listLocalizations(client, kind, version.id);
+    const notCopied = before
+      .map((item) => String(item.attributes?.locale))
+      .filter(
+        (item) =>
+          item !== locale &&
+          !copied.some(({ attributes }) => attributes?.locale === item),
+      );
+    return {
+      dryRun: false,
+      ...plan,
+      createdVersion: version,
+      id: await save(version.id, inLocale(copied)),
+      ...(notCopied.length > 0 ? { notCopied } : {}),
+    };
+  } catch (error) {
+    throw new UploadIncompleteError(
+      `Version ${version.version} (${version.id}) of ${kind.label.toLowerCase()} ${id} was created, but its ${locale} text was not saved; run the command again to finish.`,
+      { cause: error },
+    );
+  }
 }
 
 const nameSchema = z
@@ -901,13 +1003,8 @@ export async function localizeIap(
   return {
     iapId: input.iapId,
     ...(await localize(client, {
-      listPath: `/v2/inAppPurchases/${input.iapId}/inAppPurchaseLocalizations`,
-      type: "inAppPurchaseLocalizations",
-      parent: {
-        relationship: "inAppPurchaseV2",
-        type: "inAppPurchases",
-        id: input.iapId,
-      },
+      kind: IAP_KIND,
+      id: input.iapId,
       locale: input.locale,
       values: { name: input.name, description: input.description },
       dryRun: input.dryRun,
@@ -1503,13 +1600,8 @@ export async function localizeSubscriptionGroup(
   return {
     groupId: input.groupId,
     ...(await localize(client, {
-      listPath: `/v1/subscriptionGroups/${input.groupId}/subscriptionGroupLocalizations`,
-      type: "subscriptionGroupLocalizations",
-      parent: {
-        relationship: "subscriptionGroup",
-        type: "subscriptionGroups",
-        id: input.groupId,
-      },
+      kind: GROUP_KIND,
+      id: input.groupId,
       locale: input.locale,
       values: { name: input.name, customAppName: input.customAppName },
       dryRun: input.dryRun,
@@ -1624,13 +1716,8 @@ export async function localizeSubscription(
   return {
     subscriptionId: input.subscriptionId,
     ...(await localize(client, {
-      listPath: `/v1/subscriptions/${input.subscriptionId}/subscriptionLocalizations`,
-      type: "subscriptionLocalizations",
-      parent: {
-        relationship: "subscription",
-        type: "subscriptions",
-        id: input.subscriptionId,
-      },
+      kind: SUBSCRIPTION_KIND,
+      id: input.subscriptionId,
       locale: input.locale,
       values: { name: input.name, description: input.description },
       dryRun: input.dryRun,
