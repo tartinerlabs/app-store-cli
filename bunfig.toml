@@ -7,3 +7,33 @@ minimumReleaseAge = 86400
 [fmt]
 # Keep long Markdown tables compact instead of padding every cell
 proseWrap = "never"
+
+[lint.rules]
+"import/no-cycle" = "error"
+"import/no-restricted-paths" = [
+  "error",
+  { zones = [
+    { target = "./apps/asc/src/asc", from = [
+      "./apps/asc/src/commands",
+      "./apps/asc/src/cli",
+      "./apps/asc/src/cli.ts",
+    ] },
+    { target = "./apps/asc/src/utils", from = "./apps/asc/src/commands" },
+    { target = "./apps/asc/src/schemas", from = "./apps/asc/src/commands" },
+    { target = "./apps/asc/src/commands", from = [
+      "./apps/asc/src/cli",
+      "./apps/asc/src/cli.ts",
+    ] },
+    { target = "./apps/asc/src/commands", from = ["./apps/asc/src/asc/credentials.ts", "./apps/asc/src/asc/signing.ts"], message = "Commands never see the key." },
+    { target = "./apps/asc/src/cli", from = "./apps/asc/src/cli.ts" },
+    { target = "./apps/asc", from = "./apps/aso" },
+    { target = "./apps/aso", from = "./apps/asc" },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["apps/asc/src/commands/**"]
+rules = { "no-restricted-globals" = [
+  "error",
+  { name = "fetch", message = "Send requests through AscClient." },
+] }
