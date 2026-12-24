@@ -6,7 +6,7 @@ import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient, AscQuery } from "../src/asc/client.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
-import { planSchedule } from "../src/commands/pricing.ts";
+import { planSchedule } from "../src/asc/prices.ts";
 import { AscApiError } from "../src/utils/errors.ts";
 import { appleIncludes } from "./apple-includes.ts";
 
