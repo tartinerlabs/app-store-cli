@@ -364,17 +364,28 @@ export async function syncSigning(
           "/v1/profiles",
           { "filter[name]": name, "fields[profiles]": ["name"], limit: 200 },
         );
-        for (const old of named.data) {
-          if (old.attributes?.name !== name) continue;
-          await client.delete(`/v1/profiles/${old.id}`);
+        const deleted: string[] = [];
+        let issued: Awaited<ReturnType<typeof requestProfile>>;
+        try {
+          for (const old of named.data) {
+            if (old.attributes?.name !== name) continue;
+            await client.delete(`/v1/profiles/${old.id}`);
+            deleted.push(old.id);
+          }
+          issued = await requestProfile(client, {
+            name,
+            type,
+            bundleId: bundleId.id,
+            certificates: [certificate.id],
+            devices,
+          });
+        } catch (error) {
+          if (deleted.length === 0) throw error;
+          throw new UploadIncompleteError(
+            `The old profile ${name} (${deleted.join(", ")}) was already deleted and has no replacement yet; run signing sync again to create it.`,
+            { cause: error },
+          );
         }
-        const issued = await requestProfile(client, {
-          name,
-          type,
-          bundleId: bundleId.id,
-          certificates: [certificate.id],
-          devices,
-        });
         const content = issued.content();
         const path = `${directory}/${issued.profile.id}.mobileprovision.enc`;
         await store.write(path, await encryptFile(passphrase, path, content));

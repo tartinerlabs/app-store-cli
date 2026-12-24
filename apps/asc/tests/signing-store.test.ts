@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { decryptFile, encryptFile, openGitStore } from "../src/asc/store.ts";
 import { type AscClientProvider, createProgram } from "../src/cli.ts";
+import { AscApiError } from "../src/utils/errors.ts";
 
 function mockClient(overrides: Partial<AscClient> = {}): AscClient {
   const fail = () => Promise.reject(new Error("unexpected call"));
@@ -394,6 +395,52 @@ describe("signing sync", () => {
       "fields[profiles]": ["name"],
       limit: 200,
     });
+  }, 30_000);
+
+  it("should say the old profile is gone when it cannot be replaced", async () => {
+    const name = "asc IOS_APP_STORE com.example.app";
+    const refused = () =>
+      Promise.reject(
+        new AscApiError(409, {
+          errors: [{ status: "409", detail: "Not in this state." }],
+        }),
+      );
+    // Syncs into an empty store while Apple has profiles with these IDs.
+    const sync = async (ids: string[], remove: () => Promise<void>) => {
+      const apple = appleWith();
+      const client = mockClient({
+        get: ((path: string) =>
+          path === "/v1/profiles"
+            ? Promise.resolve({
+                data: ids.map((id) => ({
+                  type: "profiles",
+                  id,
+                  attributes: { name },
+                })),
+              })
+            : apple(path)) as AscClient["get"],
+        post: ((path: string) =>
+          path === "/v1/certificates"
+            ? Promise.resolve(certificateResponse)
+            : refused()) as AscClient["post"],
+        delete: vi.fn(remove) as AscClient["delete"],
+      });
+      const result = await run(syncArgs(await bareRepository()), client);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("Not in this state.");
+      return result.stderr;
+    };
+    const gone = `The old profile ${name} (OLD) was already deleted`;
+
+    expect(await sync(["OLD"], () => Promise.resolve())).toContain(gone);
+
+    // Two profiles with the name, and only the first can be deleted.
+    let deletes = 0;
+    const second = () => (++deletes === 1 ? Promise.resolve() : refused());
+    expect(await sync(["OLD", "OTHER"], second)).toContain(gone);
+
+    expect(await sync([], refused)).not.toContain("already deleted");
+    expect(await sync(["OLD"], refused)).not.toContain("already deleted");
   }, 30_000);
 
   it("should fail read only when the store has nothing usable", async () => {
