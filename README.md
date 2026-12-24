@@ -139,7 +139,15 @@ Apple allows about 20 searches and lookups a minute per IP address, so `aso` lea
 
 ## Agent skills
 
-[`skills/`](skills) teaches Claude Code and other coding agents to use both tools safely. Install them with the [skills CLI](https://github.com/vercel-labs/skills):
+[`skills/`](skills) teaches Claude Code and other coding agents to use both tools safely. They don't include the tools, so [install those](#installation) too.
+
+In Claude Code, install them as a plugin:
+
+```
+/plugin install app-store-cli --marketplace tartinerlabs/app-store-cli
+```
+
+For other agents, use the [skills CLI](https://github.com/vercel-labs/skills). The repository is also an [Agent Plugin](https://agent-plugins.org), for clients that support the format.
 
 ```sh
 bunx skills add tartinerlabs/app-store-cli

@@ -1,0 +1,14 @@
+{
+  "name": "tartinerlabs",
+  "description": "Plugins from Tartiner Labs",
+  "owner": {
+    "name": "Tartiner Labs"
+  },
+  "plugins": [
+    {
+      "name": "app-store-cli",
+      "source": "./",
+      "description": "Skills that teach coding agents to run App Store Connect with asc and App Store optimisation with aso. The command-line tools are installed separately."
+    }
+  ]
+}

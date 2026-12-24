@@ -23,7 +23,7 @@ bun run build                              # apps/asc/dist/asc and apps/aso/dist
 ```
 
 - The pre-commit hook needs `gitleaks` installed. It type-checks the working tree, not the commit: a broken file you did not stage blocks it, and a commit missing a file it needs passes. Without `bun run prepare`, a new worktree has no hooks and git says nothing. Commit messages are conventional commits with the scope `asc`, `aso` or none.
-- Versions are set by hand and are the same in all three `package.json` files; nothing bumps them from commits. After a change, run `bun install` and commit `bun.lock` too: CI fails on a stale one.
+- Versions are set by hand and are the same in all three `package.json` files, `plugin.json` and `.claude-plugin/plugin.json`; nothing bumps them from commits. After a change, run `bun install` and commit `bun.lock` too: CI fails on a stale one.
 - To release, push a tag that matches those versions, such as `v0.46.0`: `.github/workflows/release.yml` builds both tools for Apple silicon and publishes them with `SHA256SUMS`. `install.sh` and `asc update` (`src/commands/update.ts`) download those asset names, so change them together.
 - `asc update` and the update notice (`src/commands/update-check.ts`) only work in a release binary. A build at `apps/asc/dist/asc`, or a link to it, refuses to update and shows no notice.
 
@@ -113,3 +113,5 @@ Tests need no key and no network. They run `createProgram` with a mocked client 
 ## Agent skills
 
 `skills/asc` and `skills/aso` are what users install to teach their agent these tools. They hold what `--help` leaves out: the order of steps, which id goes where, and traps. Nothing checks them against the code, so when a command, option, output field or refusal changes, search `skills/` for it and update the text in the same change. Show writes there with `--dry-run`, since agents copy the examples.
+
+The repository root is also a plugin that holds only these skills: `plugin.json` is for clients of [Agent Plugins](https://agent-plugins.org), `.claude-plugin/plugin.json` for Claude Code, which does not read the first, and `.claude-plugin/marketplace.json` lets Claude Code install it from here. Users get changed skills only when the version changes. The tools are left out because the binaries are over GitHub's 100 MB file limit.
