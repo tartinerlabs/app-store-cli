@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import * as z from "zod";
 import type { AscClient, AscResource, UploadOperation } from "../asc/client.ts";
+import { md5, sendParts } from "../asc/upload.ts";
 import { idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -11,7 +12,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { md5, sendParts } from "./build-upload.ts";
 import { EDITABLE_STATES, readVersion } from "./metadata.ts";
 
 /**

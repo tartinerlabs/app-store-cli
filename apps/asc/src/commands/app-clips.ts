@@ -7,6 +7,7 @@ import type {
   AscResource,
   UploadOperation,
 } from "../asc/client.ts";
+import { md5, sendParts } from "../asc/upload.ts";
 import { appIdSchema, idSchema, localeSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -15,7 +16,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { md5, sendParts } from "./build-upload.ts";
 
 /**
  * App Clips: each App Clip has default experiences (the App Clip card's
@@ -26,6 +26,7 @@ import { md5, sendParts } from "./build-upload.ts";
  */
 
 const experienceIdSchema = idSchema("app-clips");
+
 const appClipIdSchema = idSchema("app-clips");
 
 export const ACTIONS = ["OPEN", "VIEW", "PLAY"] as const;
@@ -263,6 +264,7 @@ async function shapeDefaultExperience(
       : null,
   };
 }
+
 type DefaultExperience = Awaited<ReturnType<typeof shapeDefaultExperience>>;
 
 function shapeAdvancedExperience(
