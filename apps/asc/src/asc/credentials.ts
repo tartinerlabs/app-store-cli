@@ -10,6 +10,14 @@ export interface CredentialOptions {
   privateKey?: string;
 }
 
+/** The ID of the key a command uses, if one is given. */
+export function chosenKeyId(
+  options: CredentialOptions,
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  return options.keyId ?? env.ASC_KEY_ID;
+}
+
 /**
  * Reads the key from the options, else from ASC_KEY_ID, ASC_ISSUER_ID and
  * ASC_PRIVATE_KEY_PATH. Nothing is stored: the `.p8` file is read on each run.
@@ -18,7 +26,7 @@ export async function readCredentials(
   options: CredentialOptions,
   env: Record<string, string | undefined> = process.env,
 ): Promise<AscKey> {
-  const keyId = options.keyId ?? env.ASC_KEY_ID;
+  const keyId = chosenKeyId(options, env);
   const path = options.privateKey ?? env.ASC_PRIVATE_KEY_PATH;
   if (!keyId) {
     throw new CredentialsError(

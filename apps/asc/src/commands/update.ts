@@ -46,7 +46,7 @@ export const runStep: StepRunner = (command, args, cwd) =>
     );
   });
 
-export const updateInput = z.object({ dryRun: z.boolean().optional() });
+export const updateInput = z.object({ dryRun: z.boolean().default(false) });
 
 /** Pulls the checkout (fast-forward only), installs dependencies and builds. */
 export async function updateCheckout(
