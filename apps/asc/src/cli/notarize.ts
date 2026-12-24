@@ -36,7 +36,7 @@ export function registerNotarize(
     )
     .option(...DRY_RUN)
     .action(async (file: string, options, command: Command) => {
-      if (!requireTeamKey(command, "Notarization needs")) return;
+      if (!(await requireTeamKey(command, "Notarization needs"))) return;
       const writeErr = stderr(command);
       let status: string | undefined;
       await runWrite(
@@ -70,7 +70,7 @@ export function registerNotarize(
     )
     .argument("<submission-id>", "id from notarize submit or notarize history")
     .action(async (submissionId: string, _options, command: Command) => {
-      if (!requireTeamKey(command, "Notarization needs")) return;
+      if (!(await requireTeamKey(command, "Notarization needs"))) return;
       await run(
         command,
         notarizeSubmissionInput,
@@ -86,7 +86,7 @@ export function registerNotarize(
     )
     .argument("<submission-id>", "id from notarize submit or notarize history")
     .action(async (submissionId: string, _options, command: Command) => {
-      if (!requireTeamKey(command, "Notarization needs")) return;
+      if (!(await requireTeamKey(command, "Notarization needs"))) return;
       await run(
         command,
         notarizeSubmissionInput,
@@ -101,7 +101,7 @@ export function registerNotarize(
       "The team's 100 most recent notarization submissions: id, name, status and date.",
     )
     .action(async (options, command: Command) => {
-      if (!requireTeamKey(command, "Notarization needs")) return;
+      if (!(await requireTeamKey(command, "Notarization needs"))) return;
       await run(command, notarizeHistoryInput, options, listSubmissions);
     });
 }

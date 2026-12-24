@@ -18,6 +18,7 @@ import { registerCustomPages } from "./cli/custom-pages.ts";
 import { registerEvents } from "./cli/events.ts";
 import { registerGameCenter } from "./cli/game-center.ts";
 import { registerIap } from "./cli/iap.ts";
+import { registerLogin } from "./cli/login.ts";
 import { registerMetadata } from "./cli/metadata.ts";
 import { registerMetrics } from "./cli/metrics.ts";
 import { registerNominations } from "./cli/nominations.ts";
@@ -60,14 +61,17 @@ export function createProgram(
       "App Store Connect with your own API key: apps, versions and their metadata, screenshots and app previews, custom product pages, product page optimization tests, in-app events, in-app purchases and subscriptions, app info, pricing, availability and age rating, builds, release status, TestFlight groups, testers, feedback and notes, and customer reviews. Commands that change anything do so at once; with --dry-run they only print what they would change.",
     )
     .version(pkg.version)
-    .option("--key-id <id>", "API key ID (default: ASC_KEY_ID)")
+    .option(
+      "--key-id <id>",
+      "API key ID (default: ASC_KEY_ID, else the key from asc login)",
+    )
     .option(
       "--issuer-id <id>",
-      "issuer ID, for a team key only (default: ASC_ISSUER_ID)",
+      "issuer ID, for a team key only (default: ASC_ISSUER_ID, else the one from asc login)",
     )
     .option(
       "--private-key <path>",
-      "path to the key's .p8 file (default: ASC_PRIVATE_KEY_PATH)",
+      "path to the key's .p8 file (default: ASC_PRIVATE_KEY_PATH, else the key from asc login)",
     );
   program.hook("preAction", (_program, command) => {
     // Shells run `completion` each time they start.
@@ -137,6 +141,7 @@ export function createProgram(
   registerBackgroundAssets(program, context);
   registerAppClips(program, context);
   registerAltDistribution(program, context);
+  registerLogin(program, context);
 
   return program;
 }
