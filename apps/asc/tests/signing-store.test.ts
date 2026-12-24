@@ -11,52 +11,17 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
 import { decryptFile, encryptFile, openGitStore } from "../src/asc/store.ts";
-import { type AscClientProvider, createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
+import { mockClient, runCli } from "./team-harness.ts";
 
-function mockClient(overrides: Partial<AscClient> = {}): AscClient {
-  const fail = () => Promise.reject(new Error("unexpected call"));
-  return {
-    get: vi.fn(fail) as AscClient["get"],
-    post: vi.fn(fail) as AscClient["post"],
-    patch: vi.fn(fail) as AscClient["patch"],
-    delete: vi.fn(fail) as AscClient["delete"],
-    upload: vi.fn(fail) as AscClient["upload"],
-    download: vi.fn(fail) as AscClient["download"],
-    downloadSigned: vi.fn(fail) as AscClient["downloadSigned"],
-    ...overrides,
-  };
-}
-
+/** Clears the output after each run, so a test can read every run's own. */
 async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  const provider: AscClientProvider = () => client;
-  const program = createProgram(provider);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
+  const result = await runCli(args, client);
   vi.mocked(console.log).mockClear();
-  return { exitCode, stdout, stderr };
+  return result;
 }
 
 const PASSPHRASE = "correct horse battery staple";

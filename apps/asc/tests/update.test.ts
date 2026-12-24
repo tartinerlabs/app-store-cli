@@ -11,46 +11,24 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { createProgram } from "../src/cli.ts";
 import {
   CHECKOUT,
   type StepRunner,
   updateCheckout,
 } from "../src/commands/update.ts";
 import { CredentialsError, LocalCommandError } from "../src/utils/errors.ts";
+import { runCli } from "./team-harness.ts";
 
-async function run(args: string[], runStep: StepRunner) {
-  let stderr = "";
-  // asc update must not ask for an App Store Connect key.
-  const program = createProgram(
+/** asc update must not ask for an App Store Connect key. */
+const run = (args: string[], runStep: StepRunner) =>
+  runCli(
+    args,
     () => {
       throw new CredentialsError("no key");
     },
     { runStep },
   );
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
-}
 
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});

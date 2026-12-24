@@ -2,40 +2,13 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
 import { appleIncludes } from "./apple-includes.ts";
+import { runCli as run } from "./team-harness.ts";
 
 const SECRET = "hunter2-demo-secret";
-
-/** Runs the CLI, capturing stdout, stderr and the exit code. */
-async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  const program = createProgram(() => client);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr, json: () => JSON.parse(stdout) };
-}
 
 let dir: string;
 

@@ -1,11 +1,10 @@
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { createProgram } from "../src/cli.ts";
 import { appleIncludes } from "./apple-includes.ts";
+import { runCli as run } from "./team-harness.ts";
 
 type Query = Record<string, unknown>;
 type Route = (query: Query) => unknown;
@@ -36,37 +35,6 @@ function mockClient(routes: Record<string, Route>) {
     downloadSigned,
   } as unknown as AscClient;
   return { client, get, post, patch, del, downloadSigned };
-}
-
-async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  const program = createProgram(() => client);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-      writeOut: () => {},
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return {
-    exitCode,
-    stdout,
-    stderr,
-    json: () => JSON.parse(stdout),
-  };
 }
 
 beforeEach(() => {

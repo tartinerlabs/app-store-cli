@@ -1,36 +1,13 @@
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
+import { runCli } from "./team-harness.ts";
 
-/** Runs the CLI, capturing stdout, stderr and the exit code. */
-async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  // The metadata lint checks the listing's URLs; answer them without the network.
-  const fetch = vi.fn(async () => new Response(null, { status: 200 }));
-  const program = createProgram(() => client, { fetch });
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr, json: () => JSON.parse(stdout) };
-}
+/** The metadata lint checks the listing's URLs; answer them without the network. */
+const run = (args: string[], client: AscClient) =>
+  runCli(args, client, {
+    fetch: vi.fn(async () => new Response(null, { status: 200 })),
+  });
 
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
