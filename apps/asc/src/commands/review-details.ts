@@ -3,6 +3,10 @@ import { basename } from "node:path";
 import * as z from "zod";
 import type { AscClient, AscResource, UploadOperation } from "../asc/client.ts";
 import { md5, sendParts } from "../asc/upload.ts";
+import {
+  readVersionState,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -12,7 +16,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES, readVersion } from "./metadata.ts";
 
 /**
  * A version's App Review details: the contact App Review calls, the demo
@@ -149,8 +152,8 @@ export function missingReviewDetails(detail: ReviewDetail | null): string[] {
 }
 
 async function editableVersion(client: AscClient, versionId: string) {
-  const version = await readVersion(client, versionId);
-  if (!EDITABLE_STATES.has(version.state ?? "")) {
+  const version = await readVersionState(client, versionId);
+  if (!VERSION_EDITABLE_STATES.has(version.state ?? "")) {
     throw new NotEditableError(
       `Version ${version.version} is ${version.state}, so its App Review details can no longer be changed. Use a version that is PREPARE_FOR_SUBMISSION or rejected.`,
     );
@@ -165,7 +168,7 @@ export async function getReviewDetails(
   client: AscClient,
   input: z.output<typeof reviewDetailsInput>,
 ) {
-  const version = await readVersion(client, input.versionId);
+  const version = await readVersionState(client, input.versionId);
   const detail = await readReviewDetail(client, input.versionId);
   return {
     version,

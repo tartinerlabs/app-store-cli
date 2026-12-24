@@ -1,5 +1,6 @@
 import * as z from "zod";
 import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
+import { APP_INFO_EDITABLE_STATES } from "../asc/version-state.ts";
 import { appIdSchema, idSchema, localeSchema } from "../schemas/common.ts";
 import {
   InvalidInputError,
@@ -37,19 +38,6 @@ interface AppInfoAttributes {
   state?: string;
   appStoreAgeRating?: string | null;
 }
-
-/**
- * App info `state` values that still accept changes.
- *
- * Assumption: Apple's API docs do not say which states accept a PATCH to
- * appInfoLocalizations; this list follows App Store Connect's behaviour and
- * is unverified against the API.
- */
-export const EDITABLE_STATES = new Set([
-  "PREPARE_FOR_SUBMISSION",
-  "DEVELOPER_REJECTED",
-  "REJECTED",
-]);
 
 function listLocalizations(
   client: AscClient,
@@ -143,7 +131,7 @@ export async function setAppInfo(
     { "fields[appInfos]": ["state"] },
   );
   const state = data.attributes?.state;
-  if (!EDITABLE_STATES.has(state ?? "")) {
+  if (!APP_INFO_EDITABLE_STATES.has(state ?? "")) {
     throw new NotEditableError(
       `App info ${input.appInfoId} is ${state}, so it can no longer be changed. Edit the app info that is PREPARE_FOR_SUBMISSION or rejected; the app-info command lists them.`,
     );
@@ -259,7 +247,7 @@ export async function setCategories(
     },
   );
   const state = data.attributes?.state;
-  if (!EDITABLE_STATES.has(state ?? "")) {
+  if (!APP_INFO_EDITABLE_STATES.has(state ?? "")) {
     throw new NotEditableError(
       `App info ${input.appInfoId} is ${state}, so its categories can no longer be changed. Use the app info that is PREPARE_FOR_SUBMISSION or rejected; the app-info command lists them.`,
     );

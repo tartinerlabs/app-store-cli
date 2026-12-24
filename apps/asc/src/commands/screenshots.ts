@@ -11,6 +11,10 @@ import {
   shapePlacement,
   showPlanned,
 } from "../asc/media.ts";
+import {
+  readVersionState,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { idSchema, localeSchema } from "../schemas/common.ts";
 import {
   InvalidInputError,
@@ -18,7 +22,6 @@ import {
   NotFoundError,
   UnexpectedResponseError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES, readVersion } from "./metadata.ts";
 
 /**
  * Screenshots and app previews through Apple's App Asset Library: a file is
@@ -53,8 +56,8 @@ async function listLocalizations(
 }
 
 async function editableVersion(client: AscClient, versionId: string) {
-  const version = await readVersion(client, versionId);
-  if (!EDITABLE_STATES.has(version.state ?? "")) {
+  const version = await readVersionState(client, versionId);
+  if (!VERSION_EDITABLE_STATES.has(version.state ?? "")) {
     throw new NotEditableError(
       `Version ${version.version} is ${version.state}, so its screenshots and previews can no longer be changed. Use a version that is PREPARE_FOR_SUBMISSION or rejected.`,
     );
@@ -98,7 +101,7 @@ export async function getScreenshots(
   client: AscClient,
   input: z.output<typeof screenshotsInput>,
 ) {
-  const version = await readVersion(client, input.versionId);
+  const version = await readVersionState(client, input.versionId);
   const localizations = await listLocalizations(
     client,
     input.versionId,

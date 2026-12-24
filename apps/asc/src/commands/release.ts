@@ -1,6 +1,10 @@
 import * as z from "zod";
 import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
 import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
+import {
+  APP_INFO_EDITABLE_STATES,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -10,8 +14,6 @@ import {
   NotFoundError,
   PermissionError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES as APP_INFO_EDITABLE_STATES } from "./app-info.ts";
-import { EDITABLE_STATES } from "./metadata.ts";
 import { missingReviewDetails, readReviewDetail } from "./review-details.ts";
 
 /**
@@ -151,7 +153,7 @@ export async function attachBuild(
   input: z.output<typeof attachBuildInput>,
 ) {
   const version = await readVersion(client, input.versionId);
-  if (!EDITABLE_STATES.has(version.state ?? "")) {
+  if (!VERSION_EDITABLE_STATES.has(version.state ?? "")) {
     throw new NotEditableError(
       `Version ${version.version} is ${version.state}, so its build can no longer be changed. Attach builds to a version that is PREPARE_FOR_SUBMISSION or rejected.`,
     );
@@ -361,7 +363,7 @@ export async function submitVersion(
   input: z.output<typeof submitVersionInput>,
 ) {
   const version = await readVersion(client, input.versionId);
-  if (!EDITABLE_STATES.has(version.state ?? "")) {
+  if (!VERSION_EDITABLE_STATES.has(version.state ?? "")) {
     throw new NotEditableError(
       `Version ${version.version} is ${version.state}, so it cannot be submitted for review. Submit a version that is PREPARE_FOR_SUBMISSION or rejected.`,
     );

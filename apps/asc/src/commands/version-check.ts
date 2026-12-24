@@ -1,13 +1,14 @@
 import * as z from "zod";
 import type { AscClient, AscResource } from "../asc/client.ts";
+import {
+  APP_INFO_EDITABLE_STATES,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { idSchema } from "../schemas/common.ts";
 import { AscApiError } from "../utils/errors.ts";
-import {
-  EDITABLE_STATES as APP_INFO_EDITABLE_STATES,
-  getAppInfo,
-} from "./app-info.ts";
+import { getAppInfo } from "./app-info.ts";
 import { getAvailability } from "./availability.ts";
-import { EDITABLE_STATES, getMetadata } from "./metadata.ts";
+import { getMetadata } from "./metadata.ts";
 import type { Finding, LintDependencies } from "./metadata-lint.ts";
 import { lintMetadata } from "./metadata-sync.ts";
 import { getPricing } from "./pricing.ts";
@@ -112,7 +113,7 @@ export async function checkVersion(
 
   const state = result(
     "state",
-    EDITABLE_STATES.has(version.state ?? "")
+    VERSION_EDITABLE_STATES.has(version.state ?? "")
       ? []
       : [
           `the version is ${version.state}; only a version that is PREPARE_FOR_SUBMISSION or rejected can be submitted.`,

@@ -1,5 +1,9 @@
 import * as z from "zod";
-import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
+import type { AscClient, AscDocument } from "../asc/client.ts";
+import {
+  readVersionState,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { idSchema, localeSchema } from "../schemas/common.ts";
 import { NotEditableError, NotFoundError } from "../utils/errors.ts";
 
@@ -20,48 +24,6 @@ type Field = (typeof FIELDS)[number];
 type LocalizationAttributes = { locale?: string } & {
   [K in Field]?: string | null;
 };
-
-interface VersionAttributes {
-  platform?: string;
-  versionString?: string;
-  appVersionState?: string;
-}
-
-/**
- * `appVersionState` values whose metadata can still be edited. Promotional
- * text can be changed in any state.
- *
- * Assumption: Apple's API docs do not say which states accept a PATCH to
- * appStoreVersionLocalizations; this list and the promotional text exception
- * follow App Store Connect's behaviour and are unverified against the API.
- */
-export const EDITABLE_STATES = new Set([
-  "PREPARE_FOR_SUBMISSION",
-  "DEVELOPER_REJECTED",
-  "REJECTED",
-  "METADATA_REJECTED",
-  "INVALID_BINARY",
-]);
-
-/** The version as the metadata commands print it. */
-export async function readVersion(client: AscClient, versionId: string) {
-  const { data } = await client.get<{ data: AscResource<VersionAttributes> }>(
-    `/v1/appStoreVersions/${versionId}`,
-    {
-      "fields[appStoreVersions]": [
-        "platform",
-        "versionString",
-        "appVersionState",
-      ],
-    },
-  );
-  return {
-    id: data.id,
-    version: data.attributes?.versionString,
-    platform: data.attributes?.platform,
-    state: data.attributes?.appVersionState,
-  };
-}
 
 function listLocalizations(
   client: AscClient,
@@ -84,7 +46,7 @@ export async function getMetadata(
   client: AscClient,
   input: z.output<typeof metadataInput>,
 ) {
-  const version = await readVersion(client, input.versionId);
+  const version = await readVersionState(client, input.versionId);
   // An app has far fewer locales than the 200 one page holds.
   const response = await listLocalizations(client, input.versionId, {
     limit: 200,
@@ -133,10 +95,10 @@ export async function setMetadata(
   client: AscClient,
   input: z.output<typeof setMetadataInput>,
 ) {
-  const version = await readVersion(client, input.versionId);
+  const version = await readVersionState(client, input.versionId);
   const given = FIELDS.filter((field) => input[field] !== undefined);
   if (
-    !EDITABLE_STATES.has(version.state ?? "") &&
+    !VERSION_EDITABLE_STATES.has(version.state ?? "") &&
     given.some((field) => field !== "promotionalText")
   ) {
     throw new NotEditableError(

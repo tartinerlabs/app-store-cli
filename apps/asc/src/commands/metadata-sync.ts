@@ -16,6 +16,11 @@ import {
   showPlanned,
   type UploadTarget,
 } from "../asc/media.ts";
+import {
+  APP_INFO_EDITABLE_STATES,
+  readVersionState,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { appIdSchema, idSchema, PLATFORMS } from "../schemas/common.ts";
 import {
   InvalidInputError,
@@ -23,17 +28,12 @@ import {
   NotFoundError,
   UnexpectedResponseError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES as APP_INFO_EDITABLE } from "./app-info.ts";
 import {
   type LintDependencies,
   lintListing,
   lintOptions,
   type Listing,
 } from "./metadata-lint.ts";
-import {
-  EDITABLE_STATES as VERSION_EDITABLE,
-  readVersion,
-} from "./metadata.ts";
 
 /**
  * `metadata pull` and `metadata push`: a whole App Store listing as a folder.
@@ -167,7 +167,7 @@ export async function pickAppInfo(client: AscClient, appId: string) {
   );
   const appInfo =
     response.data.find(({ attributes }) =>
-      APP_INFO_EDITABLE.has(attributes?.state ?? ""),
+      APP_INFO_EDITABLE_STATES.has(attributes?.state ?? ""),
     ) ?? response.data[0];
   if (!appInfo) {
     throw new NotFoundError(`App ${appId} has no app info.`);
@@ -190,7 +190,7 @@ async function pickVersion(
         `Version ${versionId} belongs to app ${versionApp}, not app ${appId}.`,
       );
     }
-    return readVersion(client, versionId);
+    return readVersionState(client, versionId);
   }
   const response = await client.get<
     AscDocument<{ versionString?: string; appVersionState?: string }>
@@ -202,7 +202,7 @@ async function pickVersion(
   const state = (version: (typeof response.data)[number]) =>
     version.attributes?.appVersionState ?? "";
   const version =
-    response.data.find((item) => VERSION_EDITABLE.has(state(item))) ??
+    response.data.find((item) => VERSION_EDITABLE_STATES.has(state(item))) ??
     response.data.find((item) => state(item) === "READY_FOR_DISTRIBUTION") ??
     response.data[0];
   if (!version) {
@@ -210,7 +210,7 @@ async function pickVersion(
       `App ${appId} has no ${platform} version; the versions command lists them.`,
     );
   }
-  return readVersion(client, version.id);
+  return readVersionState(client, version.id);
 }
 
 interface RemoteLocale {
@@ -648,7 +648,7 @@ export async function pushMetadata(
     : [];
 
   // A version past review takes only promotional text; an app info only while prepared.
-  const versionEditable = VERSION_EDITABLE.has(version.state ?? "");
+  const versionEditable = VERSION_EDITABLE_STATES.has(version.state ?? "");
   if (!versionEditable) {
     const blocked = [
       ...(copyright ? ["copyright"] : []),
@@ -673,7 +673,7 @@ export async function pushMetadata(
     }
   }
   if (
-    !APP_INFO_EDITABLE.has(appInfo.state ?? "") &&
+    !APP_INFO_EDITABLE_STATES.has(appInfo.state ?? "") &&
     locales.some(({ appInfo: changes }) => changes.length > 0)
   ) {
     throw new NotEditableError(
