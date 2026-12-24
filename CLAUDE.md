@@ -75,6 +75,7 @@ What several command groups use lives in `src/asc/`. Reuse these instead of writ
 - `client.ts`: `allPages`
 - `prices.ts`: `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
 - `purchases.ts`: what `iap` and `subscriptions` share, such as `localize`, review screenshots and `submitProduct`
+- `provisioning.ts`: `provisioning`, which wraps every request about certificates, profiles, bundle IDs and devices to say that they need a team key
 - `version-state.ts`: `VERSION_EDITABLE_STATES`, the shorter `APP_INFO_EDITABLE_STATES`, and `readVersionState`. `readVersion` in `src/commands/release.ts` is a different one: it also reads the app, build and phased release.
 
 Lint rules in the root `bunfig.toml` keep the layers one-way: `src/cli/` uses `src/commands/`, which uses `src/asc/`, never the other way, and commands cannot reach the API key or the global `fetch`. The two apps cannot import each other.
