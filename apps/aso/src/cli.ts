@@ -55,7 +55,7 @@ export function createProgram(
     .command("lint")
     .description(
       "Check a keyword field, and optionally the name and subtitle, against App Store Connect's limits " +
-        "and Apple's keyword guidance. Makes no requests; exits with code 1 when a limit is broken.",
+        "and Apple's keyword guidance. Does not look for competitor, trademark or category names. Makes no requests; exits with code 1 when a limit is broken.",
     )
     .requiredOption(
       "--keywords <text>",

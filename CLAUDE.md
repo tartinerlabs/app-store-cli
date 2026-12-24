@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs, no key). Neither imports the other. `README.md` describes every command for users.
+A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs, no key). Neither imports the other. `README.md` is a short introduction for users; `--help` is the reference for every command.
 
 **`asc` write commands change the live App Store Connect account at once, without asking.** Add `--dry-run` when trying one out.
 
@@ -57,7 +57,7 @@ Do not call `command.error()` inside the function given to `runWrite`: the proce
 - Read a file an option names inside a `try`, as `readBody` in `cli.ts` does, or a missing file gives no useful error.
 - Zod drops unknown keys without an error, so an option whose name differs from its schema field must be mapped by hand in `cli.ts`, or it is ignored.
 - IDs that go into a request path use `appIdSchema` or `idSchema` from `src/schemas/common.ts`.
-- `README.md` is kept by hand: a new command needs a row, a new write has to be covered by the text on `--dry-run` for its group, and a changed rule often appears both there and in the command's `.description()`. Shell completion is generated from the registered commands.
+- Users find a command's rules only in `--help`, so put them in its `.description()` and option descriptions. Keep `README.md` short: it only lists the top-level commands, by hand, so add a new one to its table. Shell completion is generated from the registered commands.
 
 ### Secrets and personal data
 

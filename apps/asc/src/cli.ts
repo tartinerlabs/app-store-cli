@@ -1096,7 +1096,10 @@ export function createProgram(
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .argument("<folder>", "the folder from metadata pull")
-    .option("--version-id <id>", "the version to push to")
+    .option(
+      "--version-id <id>",
+      "the version to push to (default: the one being prepared or rejected, else the live one, where only promotional text can change, at once)",
+    )
     .option("--platform <platform>", "IOS, MAC_OS, TV_OS or VISION_OS", "IOS")
     .option(
       "--sync-screenshots",
@@ -1341,7 +1344,7 @@ export function createProgram(
   pricing
     .command("set")
     .description(
-      "Replace an app's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand, from --start-date or now. Prices are Apple's price points, so each is matched to the nearest. Scheduled changes are kept unless --drop-scheduled. With --dry-run, prints the current and new manual prices.",
+      "Replace an app's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand, from --start-date or now. Prices are Apple's price points, so each is matched to the nearest. Territories already priced by hand keep their price unless given with --override, and scheduled changes are kept unless --drop-scheduled. With --dry-run, prints the current and new manual prices.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -1382,7 +1385,7 @@ export function createProgram(
   availability
     .command("set")
     .description(
-      "Add an app to territories (--available) or remove it from them (--no-available), and turn pre-orders on or off there (--pre-order, --no-pre-order) with their --release-date. With --dry-run, prints each territory's current availability, pre-order and release date. Needs a key with the App Manager role.",
+      "Add an app to territories (--available) or remove it from them (--no-available), and turn pre-orders on or off there (--pre-order, --no-pre-order) with their --release-date. With --dry-run, prints each territory's current availability, pre-order and release date. Apple documents this only for pre-orders, so for an app already on sale, check the result with availability. Needs a key with the App Manager role.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .option(
@@ -1553,7 +1556,7 @@ export function createProgram(
   iap
     .command("price")
     .description(
-      "Replace an in-app purchase's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand. Prices are Apple's price points, so each is matched to the nearest. Scheduled changes are kept unless --drop-scheduled. With --dry-run, prints the current and new manual prices.",
+      "Replace an in-app purchase's price schedule: the base territory's price, which Apple equalizes to every other territory, and any territories priced by hand. Prices are Apple's price points, so each is matched to the nearest. Territories already priced by hand keep their price unless given with --override, and scheduled changes are kept unless --drop-scheduled. With --dry-run, prints the current and new manual prices.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option(...PRICE_OPTIONS.base)
@@ -3563,7 +3566,7 @@ export function createProgram(
   const gameCenter = program
     .command("game-center")
     .description(
-      "Whether an app has Game Center, the group it shares items with, and its leaderboards, leaderboard sets and achievements with each one's newest version and state. Commands that change anything need a key with the App Manager role; a change to something live starts a new version, which goes live after App Review.",
+      "Whether an app has Game Center, the group it shares items with, and its leaderboards, leaderboard sets and achievements with each one's newest version and state. Commands that change anything need a key with the App Manager role; changing the text or images of something live starts a new version, which goes live after App Review, but set changes its attributes at once.",
     )
     .argument("<app-id>", "numeric app ID from the apps command")
     .action(async (appId: string, _options, command: Command) => {
@@ -3922,7 +3925,7 @@ export function createProgram(
   program
     .command("sales")
     .description(
-      "Sales and Trends summary for one day, week, month or year, aggregated: total units and proceeds, then by product type, country and product (apps and in-app purchases). Proceeds stay in each currency of proceeds. Needs a team key with the Admin, Finance or Sales and Reports role.",
+      "Sales and Trends summary for one day, week, month or year, aggregated: total units and proceeds, then by product type, country and product (apps and in-app purchases). Units include updates and re-downloads, which only the product type figures separate. Proceeds stay in each currency of proceeds. Needs a team key with the Admin, Finance or Sales and Reports role.",
     )
     .addOption(VENDOR)
     .addOption(
@@ -5759,7 +5762,7 @@ export function createProgram(
     });
 
   const ELIGIBILITY =
-    "Only for accounts with Apple's EU alternative distribution entitlement; otherwise Apple refuses with a [permission] error.";
+    "Only for accounts with Apple's EU alternative distribution entitlement and a key with the Admin or Account Holder role; otherwise Apple refuses with a [permission] error.";
 
   const altDistribution = program
     .command("alt-distribution")
