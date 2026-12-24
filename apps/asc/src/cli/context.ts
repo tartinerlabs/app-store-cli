@@ -6,7 +6,6 @@ import { chosenKeyId, type CredentialOptions } from "../asc/credentials.ts";
 import { createS3Uploader, type S3Uploader } from "../asc/s3.ts";
 import { invocation, logWrite, type WriteLogger } from "../asc/write-log.ts";
 import type { WaitDependencies } from "../commands/builds.ts";
-import type { StepRunner } from "../commands/update.ts";
 import { classifyError } from "../utils/errors.ts";
 
 /** Resolves the client inside each command, so a missing key ends that command with an `[auth]` error. */
@@ -48,13 +47,13 @@ export async function readBody(
   }
 }
 
-/** Clock and sleep for `builds wait`, fetch for `metadata lint`'s URL checks, and the S3 upload for `notarize submit`; tests pass fakes. */
+/** Clock and sleep for `builds wait`, fetch for `metadata lint`'s URL checks and `update`, and the S3 upload for `notarize submit`; tests pass fakes. */
 export type ProgramOptions = Partial<
   Pick<WaitDependencies, "sleep" | "now"> & { fetch: Fetch }
 > & {
   notaryUpload?: S3Uploader;
-  /** Runs `asc update`'s git and bun steps; tests pass a fake. */
-  runStep?: StepRunner;
+  /** Called before each command except `update` and `completion`; without it, as in tests, nothing is checked. */
+  checkUpdate?: () => void;
   /** Saves each write that is not a dry run; without it, as in tests, nothing is logged. */
   writeLog?: WriteLogger;
 };
@@ -68,7 +67,6 @@ export function createContext(
     now = Date.now,
     fetch: fetchUrl = fetch,
     notaryUpload = createS3Uploader(),
-    runStep,
     writeLog,
   }: ProgramOptions = {},
 ) {
@@ -190,7 +188,6 @@ export function createContext(
     now,
     fetchUrl,
     notaryUpload,
-    runStep,
   };
 }
 

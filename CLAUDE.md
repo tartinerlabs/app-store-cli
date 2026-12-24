@@ -8,7 +8,7 @@ A Bun workspace with two Commander command-line tools that run on the user's own
 
 ## Commands
 
-Bun 1.5.0 does everything: packages, runtime, tests, types, lint, formatting and builds. To change the version, update `devEngines` and `@types/bun` in the root `package.json`, `.github/workflows/ci.yml` and `README.md`.
+Bun 1.5.0 does everything: packages, runtime, tests, types, lint, formatting and builds. To change the version, update `devEngines` and `@types/bun` in the root `package.json`, `ci.yml` and `release.yml` in `.github/workflows`, and `README.md`.
 
 ```sh
 bun install
@@ -23,8 +23,9 @@ bun run build                              # apps/asc/dist/asc and apps/aso/dist
 ```
 
 - The pre-commit hook needs `gitleaks` installed. It type-checks the working tree, not the commit: a broken file you did not stage blocks it, and a commit missing a file it needs passes. Without `bun run prepare`, a new worktree has no hooks and git says nothing. Commit messages are conventional commits with the scope `asc`, `aso` or none.
-- Versions are set by hand and are the same in all three `package.json` files; nothing bumps them from commits. After a change, run `bun install` and commit `bun.lock` too: CI fails on a stale one, and a clone that rewrites it can no longer pull with `asc update`.
-- Installed copies of `asc` and `aso` are links to `dist` in a clone, so `bun run build` there replaces the installed commands. `asc update` pulls that clone (fast-forward only) and rebuilds it.
+- Versions are set by hand and are the same in all three `package.json` files; nothing bumps them from commits. After a change, run `bun install` and commit `bun.lock` too: CI fails on a stale one.
+- To release, push a tag that matches those versions, such as `v0.46.0`: `.github/workflows/release.yml` builds both tools for Apple silicon and publishes them with `SHA256SUMS`. `install.sh` and `asc update` (`src/commands/update.ts`) download those asset names, so change them together.
+- `asc update` and the update notice (`src/commands/update-check.ts`) only work in a release binary. A build at `apps/asc/dist/asc`, or a link to it, refuses to update and shows no notice.
 
 ## How `asc` works
 

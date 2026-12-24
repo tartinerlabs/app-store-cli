@@ -1,140 +1,129 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import {
-  copyFile,
-  link,
-  mkdir,
   mkdtemp,
-  realpath,
+  readdir,
+  readFile,
   rm,
-  symlink,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import {
-  CHECKOUT,
-  type StepRunner,
-  updateCheckout,
-} from "../src/commands/update.ts";
-import { CredentialsError, LocalCommandError } from "../src/utils/errors.ts";
+import type { Fetch } from "../src/asc/client.ts";
+import { installDirectory, updateRelease } from "../src/commands/update.ts";
+import { CredentialsError } from "../src/utils/errors.ts";
+import { githubReleases } from "./github-releases.ts";
 import { runCli } from "./team-harness.ts";
 
-/** asc update must not ask for an App Store Connect key. */
-const run = (args: string[], runStep: StepRunner) =>
-  runCli(
-    args,
-    () => {
-      throw new CredentialsError("no key");
-    },
-    { runStep },
-  );
+let directory: string;
 
-beforeEach(() => {
-  vi.spyOn(console, "log").mockImplementation(() => {});
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), "asc-update-"));
+  await writeFile(join(directory, "asc"), "old asc");
+  await writeFile(join(directory, "aso"), "old aso");
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  await rm(directory, { recursive: true, force: true });
 });
+
+const update = (fetch: Fetch, current = "0.45.0", dryRun = false) =>
+  updateRelease({ dryRun }, fetch, directory, current);
+
+async function expectUntouched() {
+  expect((await readdir(directory)).sort()).toEqual(["asc", "aso"]);
+  expect(await readFile(join(directory, "asc"), "utf8")).toBe("old asc");
+  expect(await readFile(join(directory, "aso"), "utf8")).toBe("old aso");
+}
 
 describe("asc update", () => {
-  it("finds the repository root", () => {
-    expect(existsSync(join(CHECKOUT, "bun.lock"))).toBe(true);
+  it("replaces both binaries with the latest release", async () => {
+    const result = await update(githubReleases("0.46.0"));
+    expect(result).toEqual({
+      dryRun: false,
+      current: "0.45.0",
+      latest: "0.46.0",
+      directory,
+      updated: [join(directory, "aso"), join(directory, "asc")],
+    });
+    expect((await readdir(directory)).sort()).toEqual(["asc", "aso"]);
+    for (const tool of ["asc", "aso"]) {
+      const path = join(directory, tool);
+      expect(await readFile(path, "utf8")).toBe(`new ${tool}-darwin-arm64`);
+      expect((await stat(path)).mode & 0o777).toBe(0o755);
+    }
   });
 
-  it("refuses to run anywhere but its checkout", async () => {
-    const runStep = vi.fn<StepRunner>();
-    for (const dryRun of [false, true]) {
+  it("downloads nothing with --dry-run", async () => {
+    const fetch = githubReleases("0.46.0");
+    const result = await update(fetch, "0.45.0", true);
+    expect(result).toMatchObject({ dryRun: true, latest: "0.46.0" });
+    expect(result.updated).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expectUntouched();
+  });
+
+  it("does nothing when current, ahead, or without any release", async () => {
+    for (const [latest, current] of [
+      ["0.46.0", "0.46.0"],
+      ["0.9.0", "0.10.0"],
+      [undefined, "0.45.0"],
+    ] as const) {
+      const fetch = githubReleases(latest);
+      const result = await update(fetch, current);
+      expect(result).toMatchObject({ latest: latest ?? null, updated: [] });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+    await expectUntouched();
+  });
+
+  it("replaces nothing when a checksum is wrong or missing", async () => {
+    for (const sums of ["", `${"0".repeat(64)}  asc-darwin-arm64\n`]) {
       await expect(
-        updateCheckout({ dryRun }, runStep, tmpdir()),
-      ).rejects.toBeInstanceOf(LocalCommandError);
+        update(githubReleases("0.46.0", { SHA256SUMS: sums })),
+      ).rejects.toThrow("does not match its checksum");
     }
-    expect(runStep).not.toHaveBeenCalled();
+    await expectUntouched();
   });
 
-  it("finds the checkout of a compiled binary through a link, not from a copy", async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), "asc-binary-")));
-    try {
-      const checkout = join(root, "checkout");
-      const binary = join(checkout, "apps/asc/dist/asc");
-      // The real build script, writing here so the installed binary is left alone.
-      execFileSync(process.execPath, ["run", "build", `--outfile=${binary}`], {
-        cwd: join(CHECKOUT, "apps/asc"),
-        stdio: "pipe",
-      });
-      await mkdir(join(checkout, "apps/asc/src/commands"), { recursive: true });
-      await writeFile(join(checkout, "apps/asc/src/commands/update.ts"), "");
-      const bin = join(root, "bin");
-      await mkdir(bin);
-      await symlink(binary, join(bin, "asc"));
-      // A hard link has its own path, as a copy does, but macOS does not check it
-      // again as a new executable. Copy where the file system cannot link.
-      const copy = join(bin, "copy");
-      await link(binary, copy).catch(() => copyFile(binary, copy));
-      const update = (name: string) =>
-        spawnSync(join(bin, name), ["update", "--dry-run"], {
-          cwd: root,
-          encoding: "utf8",
-        });
+  it("replaces nothing when a download fails", async () => {
+    await expect(
+      update(githubReleases("0.46.0", { "aso-darwin-arm64": undefined })),
+    ).rejects.toThrow("Could not download aso-darwin-arm64");
+    await expect(
+      update(vi.fn(() => Promise.reject(new TypeError("offline")))),
+    ).rejects.toThrow("Could not reach GitHub");
+    await expect(
+      update(async () => new Response(null, { status: 503 })),
+    ).rejects.toThrow("HTTP 503");
+    await expectUntouched();
+  });
 
-      const linked = update("asc");
-      expect(linked.status).toBe(0);
-      expect(JSON.parse(linked.stdout)).toMatchObject({
-        dryRun: true,
-        checkout,
-      });
+  it("only takes an asc installed from a release", () => {
+    const at = (path: string, standalone = true, platform = "darwin-arm64") =>
+      installDirectory(path, standalone, platform);
+    expect(at("/Users/me/.local/bin/asc")).toBe("/Users/me/.local/bin");
+    expect(at("/code/app-store-cli/apps/asc/dist/asc")).toBeUndefined();
+    expect(at("/opt/homebrew/bin/bun", false)).toBeUndefined();
+    expect(at("/usr/local/bin/asc", true, "linux-x64")).toBeUndefined();
+  });
 
-      const copied = update("copy");
-      expect(copied.status).toBe(1);
-      expect(copied.stderr).toContain("Link to the binary there");
-    } finally {
-      await rm(root, { recursive: true, force: true });
+  it("refuses from source, without asking for a key or GitHub", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const fetch = githubReleases("99.0.0");
+    for (const args of [["update"], ["update", "--dry-run"]]) {
+      const { exitCode, stderr } = await runCli(
+        args,
+        () => {
+          throw new CredentialsError("no key");
+        },
+        { fetch },
+      );
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("[unavailable]");
+      expect(stderr).toContain("built from source");
     }
-  }, 60_000);
-
-  it("only prints the steps with --dry-run", async () => {
-    const runStep = vi.fn<StepRunner>();
-    const { exitCode, stdout, stderr } = await run(
-      ["update", "--dry-run"],
-      runStep,
-    );
-    expect(exitCode).toBe(0);
-    expect(runStep).not.toHaveBeenCalled();
-    expect(JSON.parse(stdout)).toEqual({
-      dryRun: true,
-      checkout: CHECKOUT,
-      steps: [
-        "git pull --ff-only",
-        "bun install --frozen-lockfile",
-        "bun run build",
-      ],
-    });
-    expect(stderr).toContain("Dry run");
-  });
-
-  it("pulls, installs and builds in the checkout", async () => {
-    const runStep = vi.fn<StepRunner>(async () => {});
-    const { exitCode, stdout } = await run(["update"], runStep);
-    expect(exitCode).toBe(0);
-    expect(runStep.mock.calls).toEqual([
-      ["git", ["pull", "--ff-only"], CHECKOUT],
-      ["bun", ["install", "--frozen-lockfile"], CHECKOUT],
-      ["bun", ["run", "build"], CHECKOUT],
-    ]);
-    expect(JSON.parse(stdout).dryRun).toBe(false);
-  });
-
-  it("stops at the first failing step", async () => {
-    const runStep = vi.fn<StepRunner>(async (command) => {
-      if (command === "git") {
-        throw new LocalCommandError("git pull --ff-only failed.");
-      }
-    });
-    const { exitCode, stderr } = await run(["update"], runStep);
-    expect(exitCode).toBe(1);
-    expect(runStep).toHaveBeenCalledTimes(1);
-    expect(stderr).toContain("[unavailable] git pull --ff-only failed.");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

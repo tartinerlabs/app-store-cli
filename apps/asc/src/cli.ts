@@ -41,7 +41,7 @@ import { registerVersions } from "./cli/versions.ts";
 import { registerWebhooks } from "./cli/webhooks.ts";
 import { registerXcodeCloud } from "./cli/xcode-cloud.ts";
 import { completionScript, SHELLS, type Shell } from "./commands/completion.ts";
-import { updateCheckout, updateInput } from "./commands/update.ts";
+import { updateInput, updateRelease } from "./commands/update.ts";
 
 export type { AscClientProvider, ProgramOptions };
 
@@ -69,8 +69,15 @@ export function createProgram(
       "--private-key <path>",
       "path to the key's .p8 file (default: ASC_PRIVATE_KEY_PATH)",
     );
+  program.hook("preAction", (_program, command) => {
+    // Shells run `completion` each time they start.
+    const skip =
+      command.parent === program &&
+      ["update", "completion"].includes(command.name());
+    if (!skip) options.checkUpdate?.();
+  });
   const context = createContext(program, getClient, options);
-  const { runLocalWrite, runStep } = context;
+  const { runLocalWrite, fetchUrl } = context;
 
   // Help and shell completion list the commands in this order.
   registerApps(program, context);
@@ -104,12 +111,12 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Update asc and aso in their checkout: git pull (fast-forward only), bun install and bun run build in the clone asc runs from. With --dry-run, prints the checkout and the steps.",
+      "Replace asc and aso with the latest GitHub release, after checking its checksums; does nothing if this is the latest. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, prints the versions and the files it would replace.",
     )
     .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runLocalWrite(command, updateInput, options, (input) =>
-        updateCheckout(input, runStep),
+        updateRelease(input, fetchUrl),
       );
     });
 
