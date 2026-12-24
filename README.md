@@ -48,14 +48,19 @@ bun run build
 
 ## `asc`: App Store Connect
 
-Create an [App Store Connect API key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api), then point `asc` at it:
+Create an [App Store Connect API key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api), then store it in the macOS Keychain:
+
+```sh
+asc login   # opens the page with your keys, then asks for the .p8 file and its ids
+asc apps    # lists your apps and their ids
+```
+
+On other systems, in CI or to use another key, set these instead. If any of them is set, `asc` ignores the stored key.
 
 ```sh
 export ASC_KEY_ID="your key id"
 export ASC_ISSUER_ID="your issuer id"   # team keys only
 export ASC_PRIVATE_KEY_PATH="path/to/AuthKey.p8"
-
-asc apps                                # lists your apps and their ids
 ```
 
 The key stays on your machine. A team key with the App Manager role covers most commands, and `--help` says when one needs something else.
@@ -98,7 +103,7 @@ Run `asc <command> --help` for its subcommands, options and limits.
 | App features | `game-center` `app-clips` |
 | Reviews and reports | `reviews` `sales` `finance` `analytics` `metrics` `diagnostics` |
 | Signing | `certificates` `profiles` `bundle-ids` `devices` `signing` `notarize` |
-| Account | `users` `webhooks` `alt-distribution` |
+| Account | `login` `logout` `users` `webhooks` `alt-distribution` |
 | Tooling | `api` `completion` `update` |
 
 `api` sends a raw request for anything the other commands don't cover.

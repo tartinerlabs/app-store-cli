@@ -32,7 +32,7 @@ export function registerSales(
       "YYYY-MM-DD for daily and weekly (the Sunday the week ends), YYYY-MM for monthly, YYYY for yearly; a daily report without it is the latest",
     )
     .action(async (options, command: Command) => {
-      if (!requireTeamKey(command, "Sales reports need")) return;
+      if (!(await requireTeamKey(command, "Sales reports need"))) return;
       await run(command, salesInput, options, getSales);
     });
 
@@ -50,7 +50,7 @@ export function registerSales(
     )
     .option("--detail", "the finance detail report (region Z1) instead")
     .action(async (options, command: Command) => {
-      if (!requireTeamKey(command, "Finance reports need")) return;
+      if (!(await requireTeamKey(command, "Finance reports need"))) return;
       await run(command, financeInput, options, getFinance);
     });
 }

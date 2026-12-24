@@ -20,7 +20,7 @@ asc --version         # is it installed?
 asc apps --limit 1    # does the key work?
 ```
 
-If it is not installed, point the user to the [installation steps](https://github.com/tartinerlabs/app-store-cli#installation). The key comes from `ASC_KEY_ID`, `ASC_ISSUER_ID` (team keys only) and `ASC_PRIVATE_KEY_PATH`. Some people set these for one folder only, so an `[auth]` error can just mean the wrong working directory. Never ask for the key itself or print it.
+If it is not installed, point the user to the [installation steps](https://github.com/tartinerlabs/app-store-cli#installation). The key comes from `ASC_KEY_ID`, `ASC_ISSUER_ID` (team keys only) and `ASC_PRIVATE_KEY_PATH`, or, when none of them is set, from the macOS Keychain, where `asc login` stores it. Some people set the variables for one folder only, so an `[auth]` error can just mean the wrong working directory. If there is no key at all, ask the user to run `asc login` in their own terminal, because it asks questions. Never ask for the key itself or print it.
 
 ## Changing something
 

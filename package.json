@@ -1,6 +1,6 @@
 {
   "name": "app-store-cli",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "description": "Command-line tools for App Store Connect (asc) and App Store Optimisation (aso).",
   "workspaces": {
     "packages": [

@@ -2,11 +2,17 @@ import { readFile } from "node:fs/promises";
 import { Command } from "commander";
 import * as z from "zod";
 import type { AscClient, Fetch } from "../asc/client.ts";
-import { chosenKeyId, type CredentialOptions } from "../asc/credentials.ts";
+import {
+  chosenKeyId,
+  type CredentialOptions,
+  givesCredentials,
+} from "../asc/credentials.ts";
+import type { KeyStore } from "../asc/key-store.ts";
 import { createS3Uploader, type S3Uploader } from "../asc/s3.ts";
 import { invocation, logWrite, type WriteLogger } from "../asc/write-log.ts";
 import type { WaitDependencies } from "../commands/builds.ts";
 import { classifyError } from "../utils/errors.ts";
+import type { LoginPrompt } from "./login.ts";
 
 /** Resolves the client inside each command, so a missing key ends that command with an `[auth]` error. */
 export type AscClientProvider = (
@@ -56,6 +62,10 @@ export type ProgramOptions = Partial<
   checkUpdate?: () => void;
   /** Saves each write that is not a dry run; without it, as in tests, nothing is logged. */
   writeLog?: WriteLogger;
+  /** Where `asc login` keeps the key; without it, as in tests, no stored key is read. */
+  keyStore?: KeyStore;
+  /** Asks `asc login`'s questions; without it, options must answer them. */
+  loginPrompt?: LoginPrompt;
 };
 
 /** What the command groups share; tests replace the clock, fetch and upload through `options`. */
@@ -68,8 +78,19 @@ export function createContext(
     fetch: fetchUrl = fetch,
     notaryUpload = createS3Uploader(),
     writeLog,
+    keyStore,
+    loginPrompt,
   }: ProgramOptions = {},
 ) {
+  let stored: Awaited<ReturnType<KeyStore["read"]>>;
+
+  /** The options that choose the key, with the stored key when nothing else gives one. */
+  async function credentials(): Promise<CredentialOptions> {
+    const options = program.opts<CredentialOptions>();
+    if (!givesCredentials(options)) stored ??= await keyStore?.read();
+    return { ...options, stored };
+  }
+
   /**
    * Runs a write command: with --dry-run its result is a dry run (`dryRun: true`)
    * that changes nothing, and a note on stderr says so. Any other run goes in
@@ -107,7 +128,10 @@ export function createContext(
             time: new Date(now()).toISOString(),
             keyId: local
               ? undefined
-              : chosenKeyId(program.opts<CredentialOptions>()),
+              : chosenKeyId({
+                  ...program.opts<CredentialOptions>(),
+                  stored,
+                }),
             ...invocation(command),
           },
           client,
@@ -157,7 +181,7 @@ export function createContext(
       // Local commands (signing install) never ask for the key.
       const client = local
         ? ({} as AscClient)
-        : await getClient(program.opts<CredentialOptions>());
+        : await getClient(await credentials());
       result = await execute(client, parsed.data);
     } catch (error) {
       // Classified messages never carry the token or the private key.
@@ -169,12 +193,23 @@ export function createContext(
   }
 
   /** Sales and finance reports refuse individual keys, so say so before calling Apple. */
-  function requireTeamKey(command: Command, needs: string): boolean {
-    const issuerId =
-      program.opts<CredentialOptions>().issuerId ?? process.env.ASC_ISSUER_ID;
+  async function requireTeamKey(
+    command: Command,
+    needs: string,
+  ): Promise<boolean> {
+    let given: CredentialOptions;
+    try {
+      given = await credentials();
+    } catch (error) {
+      const { kind, message } = classifyError(error);
+      return command.error(`[${kind}] ${message}`);
+    }
+    const issuerId = given.stored
+      ? given.stored.issuerId
+      : (given.issuerId ?? process.env.ASC_ISSUER_ID);
     if (issuerId) return true;
     command.error(
-      `[permission] ${needs} a team API key, which has an issuer ID: pass --issuer-id or set ASC_ISSUER_ID. Individual keys cannot use them; an Admin creates a team key in App Store Connect → Users and Access → Integrations → Team Keys.`,
+      `[permission] ${needs} a team API key, which has an issuer ID: pass --issuer-id, set ASC_ISSUER_ID or store a team key with asc login. Individual keys cannot use them; an Admin creates a team key in App Store Connect → Users and Access → Integrations → Team Keys.`,
     );
     return false;
   }
@@ -188,6 +223,9 @@ export function createContext(
     now,
     fetchUrl,
     notaryUpload,
+    getClient,
+    keyStore,
+    loginPrompt,
   };
 }
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 import { createAscClient } from "./asc/client.ts";
 import { readCredentials } from "./asc/credentials.ts";
+import { keychainStore } from "./asc/key-store.ts";
 import { appendWriteLog } from "./asc/write-log.ts";
 import { createProgram } from "./cli.ts";
+import { terminalPrompt } from "./cli/login.ts";
 import { startUpdateCheck } from "./commands/update-check.ts";
 import { installDirectory } from "./commands/update.ts";
 
@@ -19,6 +21,12 @@ function checkUpdate() {
 
 await createProgram(
   async (options) => createAscClient(await readCredentials(options)),
-  { checkUpdate, writeLog: appendWriteLog },
+  {
+    checkUpdate,
+    writeLog: appendWriteLog,
+    keyStore: keychainStore(),
+    loginPrompt:
+      process.stdin.isTTY && process.stderr.isTTY ? terminalPrompt : undefined,
+  },
 ).parseAsync();
 stopUpdateCheck();

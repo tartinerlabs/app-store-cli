@@ -63,7 +63,7 @@ Do not call `command.error()` inside the function given to `runWrite`: the proce
 ### Secrets and personal data
 
 - Take secrets from an environment variable or a file, not an option. The log hides only names ending in password, passphrase, secret or token (`isSecret` in `write-log.ts`); it keeps positional arguments and results as they are. Pass `logResult: false` if a result can hold a secret.
-- Keys, certificates, profiles, one-time offer codes and tester exports go only to a new file the user names (`flag: "wx"`, `mode: 0o600`), and the result prints the path. The exception is `signing sync`, which replaces files in `--out-dir` and keeps encrypted copies in its git store.
+- Keys, certificates, profiles, one-time offer codes and tester exports go only to a new file the user names (`flag: "wx"`, `mode: 0o600`), and the result prints the path. The exceptions are `signing sync`, which replaces files in `--out-dir` and keeps encrypted copies in its git store, and `asc login`, which keeps the API key in the macOS Keychain (`src/asc/key-store.ts`). Only `src/index.ts` passes that store, so tests never touch the Keychain. The stored key is used only when no key option or variable is set, so read the key ID or issuer ID through `credentials` in `src/cli/context.ts`, not from the environment.
 - `users` and `sandbox testers` leave emails out unless `--emails` is given.
 
 ### Shared code
