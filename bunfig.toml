@@ -8,18 +8,13 @@ minimumReleaseAge = 86400
 # Keep long Markdown tables compact instead of padding every cell
 proseWrap = "never"
 
+# Layers go one way: cli/ uses commands/, which uses asc/. The apps stay apart.
 [lint.rules]
 "import/no-cycle" = "error"
 "import/no-restricted-paths" = [
   "error",
   { zones = [
-    { target = "./apps/asc/src/asc", from = [
-      "./apps/asc/src/commands",
-      "./apps/asc/src/cli",
-      "./apps/asc/src/cli.ts",
-    ] },
-    { target = "./apps/asc/src/utils", from = "./apps/asc/src/commands" },
-    { target = "./apps/asc/src/schemas", from = "./apps/asc/src/commands" },
+    { target = ["./apps/asc/src/asc", "./apps/asc/src/utils", "./apps/asc/src/schemas"], from = ["./apps/asc/src/commands", "./apps/asc/src/cli", "./apps/asc/src/cli.ts"] },
     { target = "./apps/asc/src/commands", from = [
       "./apps/asc/src/cli",
       "./apps/asc/src/cli.ts",
@@ -35,5 +30,5 @@ proseWrap = "never"
 files = ["apps/asc/src/commands/**"]
 rules = { "no-restricted-globals" = [
   "error",
-  { name = "fetch", message = "Send requests through AscClient." },
+  { globals = [{ name = "fetch", message = "Send requests through AscClient." }], checkGlobalObject = true, globalObjects = ["Bun"] },
 ] }
