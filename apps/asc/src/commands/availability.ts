@@ -1,5 +1,6 @@
 import * as z from "zod";
-import type { AscClient, AscResource } from "../asc/client.ts";
+import { allPages, type AscClient, type AscResource } from "../asc/client.ts";
+import { dateSchema, territorySchema } from "../asc/prices.ts";
 import { appIdSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -8,7 +9,6 @@ import {
   NotFoundError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { allPages, dateSchema, territorySchema } from "./pricing.ts";
 
 interface TerritoryAvailabilityAttributes {
   available?: boolean;

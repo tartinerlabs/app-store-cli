@@ -1,5 +1,6 @@
 import * as z from "zod";
 import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
+import { APP_INFO_EDITABLE_STATES } from "../asc/version-state.ts";
 import { appIdSchema, idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -7,7 +8,6 @@ import {
   InvalidInputError,
   NotEditableError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES } from "./app-info.ts";
 
 /** Apple changes the questions over time, so answers are whatever the API returns. */
 type Answers = Record<string, unknown>;
@@ -85,7 +85,7 @@ export async function setAgeRating(
     data: AscResource<{ state?: string }>;
   }>(`/v1/appInfos/${input.appInfoId}`, { "fields[appInfos]": ["state"] });
   const state = appInfo.attributes?.state;
-  if (!EDITABLE_STATES.has(state ?? "")) {
+  if (!APP_INFO_EDITABLE_STATES.has(state ?? "")) {
     throw new NotEditableError(
       `App info ${input.appInfoId} is ${state}, so its age rating can no longer be changed. Use the app info that is PREPARE_FOR_SUBMISSION or rejected; the age-rating command lists them.`,
     );

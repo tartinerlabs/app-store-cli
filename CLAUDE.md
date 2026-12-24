@@ -67,13 +67,16 @@ Do not call `command.error()` inside the function given to `runWrite`: the proce
 
 ### Shared code
 
-Reuse these from `src/commands/` instead of writing another copy:
+What several command groups use lives in `src/asc/`. Reuse these instead of writing another copy:
 
-- `screenshots.ts`: `planUpload` and `placeFiles`, which put screenshots, app previews and event media on a page through an `UploadTarget`
-- `custom-pages.ts`: `reviewDraft`, `addToReview` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests, events, in-app purchases and subscriptions). TestFlight builds have their own submit endpoint.
-- `build-upload.ts`: `sendParts` and `md5`
-- `pricing.ts`: `allPages`, `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
-- `EDITABLE_STATES` differs between `metadata.ts` (versions) and `app-info.ts` (app infos), as does `readVersion` between `metadata.ts` and `release.ts`.
+- `media.ts`: `planUpload` and `placeFiles`, which put screenshots, app previews and event media on a page through an `UploadTarget`
+- `review-submission.ts`: `reviewDraft`, `addToReview` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests, events, in-app purchases and subscriptions). TestFlight builds have their own submit endpoint.
+- `upload.ts`: `sendParts` and `md5`
+- `client.ts`: `allPages`
+- `prices.ts`: `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
+- `version-state.ts`: `VERSION_EDITABLE_STATES`, the shorter `APP_INFO_EDITABLE_STATES`, and `readVersionState`. `readVersion` in `src/commands/release.ts` is a different one: it also reads the app, build and phased release.
+
+Lint rules in the root `bunfig.toml` keep the layers one-way: `src/cli/` uses `src/commands/`, which uses `src/asc/`, never the other way, and commands cannot reach the API key or the global `fetch`. The two apps cannot import each other.
 
 `versions attach-build` and `versions submit` (`release.ts`) and `versions check` (`version-check.ts`) each have their own checks on the build, so change them together. A new localized listing field has to be added by hand in `metadata.ts` or `app-info.ts`, `metadata-sync.ts` and `metadata-lint.ts` in `src/commands/`, in the wiring in `src/cli/`, in `versions.ts` if `versions create --copy-from` should copy it, and in `version-check.ts` if App Review requires it.
 
@@ -86,7 +89,7 @@ Mocked tests accept any path, query or body, so they do not show that Apple will
 - `filter[...]` is not always an exact match: `filter[identifier]` also matches prefixes. Compare the value before acting on what comes back.
 - Dates carry mixed UTC offsets. Compare them with `Date.parse`, not as strings.
 - In-app purchases, subscriptions and subscription groups keep their names and descriptions in versions, which are what goes to review (`VersionKind` in `iap.ts`). Apple's documentation, but not its spec, marks the older requests as deprecated: `inAppPurchaseSubmissions`, `subscriptionSubmissions`, and localizations and images read from or written to the product itself.
-- `appScreenshotSets`, `appPreviewSets`, `appEventScreenshots`, `appEventVideoClips` and `subscriptionAvailabilities` are deprecated. Screenshots, app previews and event media go through the App Asset Library in `screenshots.ts`; App Clip and Game Center images, review screenshots and review attachments have their own endpoints.
+- `appScreenshotSets`, `appPreviewSets`, `appEventScreenshots`, `appEventVideoClips` and `subscriptionAvailabilities` are deprecated. Screenshots, app previews and event media go through the App Asset Library in `src/asc/media.ts`; App Clip and Game Center images, review screenshots and review attachments have their own endpoints.
 - Apple has no API to reset ratings, withdraw a beta app review submission or create a release of a background asset pack.
 - Comments mark assumptions about Apple that were not tried on the real API with "Assumption:" or "Unverified"; mark new ones too. No mark does not mean it was tried: the offer and volume tier writes in `subscription-offers.ts` and `iap.ts`, `containerFilePath` in `xcode-cloud workflows set` and Apple refusing duplicate profile names in `signing.ts` are all unverified.
 

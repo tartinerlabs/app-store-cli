@@ -8,6 +8,7 @@ import {
   related,
   type UploadOperation,
 } from "../asc/client.ts";
+import { md5, sendParts } from "../asc/upload.ts";
 import { appIdSchema, idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -17,7 +18,6 @@ import {
   UploadIncompleteError,
   WaitTimeoutError,
 } from "../utils/errors.ts";
-import { md5, sendParts } from "./build-upload.ts";
 import type { WaitDependencies } from "./builds.ts";
 
 /**
@@ -30,6 +30,7 @@ import type { WaitDependencies } from "./builds.ts";
  */
 
 const packIdSchema = idSchema("background-assets");
+
 const versionIdSchema = idSchema("background-assets");
 
 /** Version states while Apple still waits for the file or processes it. */

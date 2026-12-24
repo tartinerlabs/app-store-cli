@@ -107,16 +107,23 @@ export interface AscClientOptions {
 }
 
 const ASC_API = "https://api.appstoreconnect.apple.com";
+
 const AUDIENCE = "appstoreconnect-v1";
+
 // Apple accepts up to 20 minutes; a fresh short-lived token is signed per request.
 const TOKEN_LIFETIME_S = 120;
+
 const TIMEOUT_MS = 30_000;
+
 const UPLOAD_TIMEOUT_MS = 300_000;
+
 const DOWNLOAD_TIMEOUT_MS = 300_000;
+
 // Bun reuses a connection idle for up to 5 minutes and never retries a POST or
 // PATCH on one the network has dropped, so the request that commits a long
 // upload could fail. Reconnect after a few seconds, as Node does.
 const IDLE_CONNECTION_S = 4;
+
 /** Apple's Notary API takes the same token, on the App Store Connect host. */
 export const NOTARY_API = "https://appstoreconnect.apple.com/notary/v2";
 
@@ -393,4 +400,25 @@ export function related<Attributes>(
   return document.included?.find(
     (item) => item.type === ref.type && item.id === ref.id,
   )?.attributes as Attributes | undefined;
+}
+
+/** Every page of a list, following each page's cursor. */
+export async function allPages<Attributes>(
+  client: AscClient,
+  path: string,
+  query: AscQuery,
+): Promise<AscDocument<Attributes>> {
+  const data: AscResource<Attributes>[] = [];
+  const included: AscResource[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.get<AscDocument<Attributes>>(path, {
+      ...query,
+      cursor,
+    });
+    data.push(...page.data);
+    included.push(...(page.included ?? []));
+    cursor = pageInfo(page).nextCursor;
+  } while (cursor);
+  return { data, included };
 }

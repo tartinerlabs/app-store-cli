@@ -1,8 +1,12 @@
 import * as z from "zod";
-import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
+import {
+  allPages,
+  type AscClient,
+  type AscDocument,
+  type AscResource,
+} from "../asc/client.ts";
 import { appIdSchema, idSchema } from "../schemas/common.ts";
 import { NotFoundError, UploadIncompleteError } from "../utils/errors.ts";
-import { allPages } from "./pricing.ts";
 
 /**
  * Promoted in-app purchases: the products shown on the app's product page,

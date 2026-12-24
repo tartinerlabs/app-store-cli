@@ -6,6 +6,7 @@ import {
   pageInfo,
   related,
 } from "../asc/client.ts";
+import { VERSION_EDITABLE_STATES } from "../asc/version-state.ts";
 import {
   appIdSchema,
   commaList,
@@ -19,7 +20,6 @@ import {
   NotEditableError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES } from "./metadata.ts";
 
 /** `AppVersionState` in the App Store Connect API 4.5 spec. */
 const APP_VERSION_STATES = [
@@ -416,7 +416,7 @@ export async function setVersion(
     platform: attributes.platform,
     state: attributes.appVersionState,
   };
-  if (!EDITABLE_STATES.has(version.state ?? "")) {
+  if (!VERSION_EDITABLE_STATES.has(version.state ?? "")) {
     throw new NotEditableError(
       `Version ${version.version} is ${version.state}, so its release options and copyright can no longer be changed. Change a version that is PREPARE_FOR_SUBMISSION or rejected.`,
     );

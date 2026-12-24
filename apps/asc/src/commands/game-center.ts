@@ -7,6 +7,7 @@ import type {
   AscResource,
   UploadOperation,
 } from "../asc/client.ts";
+import { imageSize } from "../asc/media.ts";
 import { appIdSchema, commaList, idSchema } from "../schemas/common.ts";
 import {
   AscApiError,
@@ -17,7 +18,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { imageSize } from "./screenshots.ts";
 
 /**
  * Game Center leaderboards, leaderboard sets and achievements, through
@@ -51,7 +51,9 @@ export const FORMATTERS = [
 ] as const;
 
 export const SORT_TYPES = ["ASC", "DESC"] as const;
+
 export const SUBMISSION_TYPES = ["BEST_SCORE", "MOST_RECENT_SCORE"] as const;
+
 export const VISIBILITIES = ["SHOW_FOR_ALL", "HIDE_FOR_ALL"] as const;
 
 /**
@@ -178,6 +180,7 @@ export const ACHIEVEMENT: GameCenterKind = {
 };
 
 type Attributes = Record<string, unknown>;
+
 type Text = Record<string, string | undefined>;
 
 type Ref = { type: string; id: string };
@@ -1100,21 +1103,26 @@ async function listMembers(client: AscClient, setId: string) {
 
 // Inputs shared by the create and set commands.
 const text = z.string().trim().min(1).optional();
+
 const booleanText = z
   .enum(["true", "false"], { error: "Must be true or false." })
   .transform((value) => value === "true")
   .optional();
+
 const score = z
   .string()
   .trim()
   .regex(/^-?\d{1,19}$/, "Must be a whole number.")
   .optional();
+
 const referenceName = z.string().trim().min(1).max(64).optional();
+
 const vendorIdentifier = z
   .string({ error: "Give the identifier the game uses with --vendor-id." })
   .trim()
   .min(1, "Give the identifier the game uses with --vendor-id.")
   .max(100);
+
 const requiredReferenceName = z
   .string({
     error: "Give the name in App Store Connect with --reference-name.",
@@ -1122,7 +1130,9 @@ const requiredReferenceName = z
   .trim()
   .min(1, "Give the name in App Store Connect with --reference-name.")
   .max(64);
+
 const optionalLocale = deleteLocaleInput.shape.locale.optional();
+
 const leaderboardIds = commaList(idSchema("game-center"));
 
 /** Localization fields need a locale, and a locale needs a field to set. */

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import * as z from "zod";
 import {
+  allPages,
   type AscClient,
   type AscDocument,
   type AscQuery,
@@ -11,6 +12,26 @@ import {
   related,
   type UploadOperation,
 } from "../asc/client.ts";
+import {
+  dateSchema,
+  equalizations,
+  inlinePrices,
+  nearestPricePoint,
+  overridesSchema,
+  planSchedule,
+  type PricePoint,
+  priceSchema,
+  readManualPrices,
+  resolvePrices,
+  territorySchema,
+  today,
+} from "../asc/prices.ts";
+import {
+  addToReview,
+  reviewDraft,
+  type ReviewItem,
+  submitForReview,
+} from "../asc/review-submission.ts";
 import {
   appIdSchema,
   commaList,
@@ -28,27 +49,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import {
-  addToReview,
-  type ReviewItem,
-  reviewDraft,
-  submitForReview,
-} from "./custom-pages.ts";
-import {
-  allPages,
-  dateSchema,
-  equalizations,
-  inlinePrices,
-  nearestPricePoint,
-  overridesSchema,
-  type PricePoint,
-  planSchedule,
-  priceSchema,
-  readManualPrices,
-  resolvePrices,
-  territorySchema,
-  today,
-} from "./pricing.ts";
 
 /**
  * In-app purchases and auto-renewable subscriptions: reading each

@@ -1,13 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import * as z from "zod";
 import type { AscClient, AscResource } from "../asc/client.ts";
-import { idSchema } from "../schemas/common.ts";
-import { InvalidInputError, UploadIncompleteError } from "../utils/errors.ts";
-import {
-  getSubscription,
-  planSubscriptionPrices,
-  readSubscriptionPrices,
-} from "./iap.ts";
 import {
   dateSchema,
   overridesSchema,
@@ -15,7 +8,14 @@ import {
   priceSchema,
   territorySchema,
   today,
-} from "./pricing.ts";
+} from "../asc/prices.ts";
+import { idSchema } from "../schemas/common.ts";
+import { InvalidInputError, UploadIncompleteError } from "../utils/errors.ts";
+import {
+  getSubscription,
+  planSubscriptionPrices,
+  readSubscriptionPrices,
+} from "./iap.ts";
 
 /**
  * Subscription offers: introductory offers per territory, promotional

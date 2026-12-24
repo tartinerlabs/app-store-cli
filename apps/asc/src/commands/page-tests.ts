@@ -5,6 +5,8 @@ import {
   type AscResource,
   pageInfo,
 } from "../asc/client.ts";
+import { placeFiles, planUpload, showPlanned } from "../asc/media.ts";
+import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
 import {
   appIdSchema,
   commaList,
@@ -19,8 +21,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { reviewDraft, submitForReview } from "./custom-pages.ts";
-import { placeFiles, planUpload, showPlanned } from "./screenshots.ts";
 
 /**
  * Product page optimization tests (Apple's appStoreVersionExperimentsV2): an
@@ -31,6 +31,7 @@ import { placeFiles, planUpload, showPlanned } from "./screenshots.ts";
  */
 
 const testIdSchema = idSchema("page-tests");
+
 const treatmentIdSchema = idSchema("page-tests show");
 
 export const TEST_STATES = [

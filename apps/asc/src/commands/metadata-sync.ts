@@ -1,8 +1,26 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import * as z from "zod";
-import type { AscClient, AscDocument, AscResource } from "../asc/client.ts";
-import { related } from "../asc/client.ts";
+import {
+  type AscClient,
+  type AscDocument,
+  type AscResource,
+  related,
+} from "../asc/client.ts";
+import {
+  listPlacements,
+  orderPlacements,
+  placeFiles,
+  type PlannedFile,
+  planUpload,
+  showPlanned,
+  type UploadTarget,
+} from "../asc/media.ts";
+import {
+  APP_INFO_EDITABLE_STATES,
+  readVersionState,
+  VERSION_EDITABLE_STATES,
+} from "../asc/version-state.ts";
 import { appIdSchema, idSchema, PLATFORMS } from "../schemas/common.ts";
 import {
   InvalidInputError,
@@ -10,26 +28,12 @@ import {
   NotFoundError,
   UnexpectedResponseError,
 } from "../utils/errors.ts";
-import { EDITABLE_STATES as APP_INFO_EDITABLE } from "./app-info.ts";
-import {
-  readVersion,
-  EDITABLE_STATES as VERSION_EDITABLE,
-} from "./metadata.ts";
 import {
   type LintDependencies,
-  type Listing,
   lintListing,
   lintOptions,
+  type Listing,
 } from "./metadata-lint.ts";
-import {
-  listPlacements,
-  orderPlacements,
-  type PlannedFile,
-  placeFiles,
-  planUpload,
-  showPlanned,
-  type UploadTarget,
-} from "./screenshots.ts";
 
 /**
  * `metadata pull` and `metadata push`: a whole App Store listing as a folder.
@@ -51,6 +55,7 @@ const VERSION_FIELDS = [
   "supportUrl",
   "marketingUrl",
 ] as const;
+
 /** The app info localization fields, as `app-info set` takes them. */
 const APP_INFO_FIELDS = [
   "name",
@@ -59,22 +64,30 @@ const APP_INFO_FIELDS = [
   "privacyChoicesUrl",
   "privacyPolicyText",
 ] as const;
+
 type VersionField = (typeof VERSION_FIELDS)[number];
+
 type AppInfoField = (typeof APP_INFO_FIELDS)[number];
+
 type Field = VersionField | AppInfoField;
 
 const METADATA_FILE = "metadata.json";
+
 const VERSION_FILE = "version.json";
+
 const LOCALE_PATTERN = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
 /** The `<GROUP>-<NN>-` prefix `metadata pull` gives a file name. */
 const PULL_PREFIX = /^[A-Z0-9_]+-\d+-/;
 
 const fieldValue = z.string().nullable().optional();
+
 const metadataFileSchema = z.strictObject(
   Object.fromEntries(
     [...VERSION_FIELDS, ...APP_INFO_FIELDS].map((field) => [field, fieldValue]),
   ) as Record<Field, typeof fieldValue>,
 );
+
 const versionFileSchema = z.strictObject({ copyright: fieldValue });
 
 /** A field's value with empty meaning none. */
@@ -154,7 +167,7 @@ export async function pickAppInfo(client: AscClient, appId: string) {
   );
   const appInfo =
     response.data.find(({ attributes }) =>
-      APP_INFO_EDITABLE.has(attributes?.state ?? ""),
+      APP_INFO_EDITABLE_STATES.has(attributes?.state ?? ""),
     ) ?? response.data[0];
   if (!appInfo) {
     throw new NotFoundError(`App ${appId} has no app info.`);
@@ -177,7 +190,7 @@ async function pickVersion(
         `Version ${versionId} belongs to app ${versionApp}, not app ${appId}.`,
       );
     }
-    return readVersion(client, versionId);
+    return readVersionState(client, versionId);
   }
   const response = await client.get<
     AscDocument<{ versionString?: string; appVersionState?: string }>
@@ -189,7 +202,7 @@ async function pickVersion(
   const state = (version: (typeof response.data)[number]) =>
     version.attributes?.appVersionState ?? "";
   const version =
-    response.data.find((item) => VERSION_EDITABLE.has(state(item))) ??
+    response.data.find((item) => VERSION_EDITABLE_STATES.has(state(item))) ??
     response.data.find((item) => state(item) === "READY_FOR_DISTRIBUTION") ??
     response.data[0];
   if (!version) {
@@ -197,7 +210,7 @@ async function pickVersion(
       `App ${appId} has no ${platform} version; the versions command lists them.`,
     );
   }
-  return readVersion(client, version.id);
+  return readVersionState(client, version.id);
 }
 
 interface RemoteLocale {
@@ -450,6 +463,7 @@ const attributes = (changes: FieldChange[]) =>
   Object.fromEntries(changes.map(({ field, to }) => [field, to]));
 
 type Placement = Awaited<ReturnType<typeof listPlacements>>[number];
+
 const mediaKey = (type: string | undefined, group: string | undefined) =>
   `${type} ${group}`;
 
@@ -634,7 +648,7 @@ export async function pushMetadata(
     : [];
 
   // A version past review takes only promotional text; an app info only while prepared.
-  const versionEditable = VERSION_EDITABLE.has(version.state ?? "");
+  const versionEditable = VERSION_EDITABLE_STATES.has(version.state ?? "");
   if (!versionEditable) {
     const blocked = [
       ...(copyright ? ["copyright"] : []),
@@ -659,7 +673,7 @@ export async function pushMetadata(
     }
   }
   if (
-    !APP_INFO_EDITABLE.has(appInfo.state ?? "") &&
+    !APP_INFO_EDITABLE_STATES.has(appInfo.state ?? "") &&
     locales.some(({ appInfo: changes }) => changes.length > 0)
   ) {
     throw new NotEditableError(
