@@ -358,11 +358,14 @@ export async function syncSigning(
           devices = enabled.data.map((device) => device.id);
         }
         // Apple refuses a second profile with the same name: replace ours.
-        const named = await client.get<Collection<unknown>>("/v1/profiles", {
-          "filter[name]": name,
-          limit: 200,
-        });
+        // Unverified: whether the filter is exact, and an app's profile name
+        // starts its extensions' names, so compare it before deleting.
+        const named = await client.get<Collection<{ name?: string }>>(
+          "/v1/profiles",
+          { "filter[name]": name, "fields[profiles]": ["name"], limit: 200 },
+        );
         for (const old of named.data) {
+          if (old.attributes?.name !== name) continue;
           await client.delete(`/v1/profiles/${old.id}`);
         }
         const issued = await requestProfile(client, {

@@ -357,6 +357,45 @@ describe("signing sync", () => {
     },
   );
 
+  it("should replace only the profile with exactly its name", async () => {
+    const remote = await bareRepository();
+    const apple = appleWith();
+    const name = "asc IOS_APP_STORE com.example.app";
+    // As if Apple's name filter also matched names that start with the value.
+    const get = vi.fn((path: string) =>
+      path === "/v1/profiles"
+        ? Promise.resolve({
+            data: [
+              { type: "profiles", id: "OLD", attributes: { name } },
+              {
+                type: "profiles",
+                id: "WIDGET",
+                attributes: { name: `${name}.widget` },
+              },
+            ],
+          })
+        : apple(path),
+    );
+    const client = mockClient({
+      get: get as unknown as AscClient["get"],
+      post: vi.fn((path: string) =>
+        Promise.resolve(
+          path === "/v1/certificates" ? certificateResponse : profileResponse,
+        ),
+      ) as unknown as AscClient["post"],
+      delete: vi.fn(() => Promise.resolve()) as AscClient["delete"],
+    });
+    const result = await run(syncArgs(remote), client);
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    expect(vi.mocked(client.delete).mock.calls).toEqual([["/v1/profiles/OLD"]]);
+    expect(get).toHaveBeenCalledWith("/v1/profiles", {
+      "filter[name]": name,
+      "fields[profiles]": ["name"],
+      limit: 200,
+    });
+  }, 30_000);
+
   it("should fail read only when the store has nothing usable", async () => {
     const remote = await bareRepository();
     const client = mockClient({ get: appleWith() });
