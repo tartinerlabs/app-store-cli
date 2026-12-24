@@ -1,51 +1,10 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { type AscClientProvider, createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
-
-function mockClient(overrides: Partial<AscClient> = {}): AscClient {
-  const fail = () => Promise.reject(new Error("unexpected call"));
-  return {
-    get: vi.fn(fail) as AscClient["get"],
-    post: vi.fn(fail) as AscClient["post"],
-    patch: vi.fn(fail) as AscClient["patch"],
-    delete: vi.fn(fail) as AscClient["delete"],
-    upload: vi.fn(fail) as AscClient["upload"],
-    download: vi.fn(fail) as AscClient["download"],
-    downloadSigned: vi.fn(fail) as AscClient["downloadSigned"],
-    ...overrides,
-  };
-}
-
-async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  const provider: AscClientProvider = () => client;
-  const program = createProgram(provider);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
-}
+import { mockClient, runCli as run } from "./team-harness.ts";
 
 const get = (impl: (path: string, query?: unknown) => unknown) =>
   vi.fn((path: string, query?: unknown) =>

@@ -1,5 +1,4 @@
 import { gzipSync } from "node:zlib";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import {
   type AscClient,
@@ -7,9 +6,10 @@ import {
   type Fetch,
 } from "../src/asc/client.ts";
 import { parseReport, reportText } from "../src/asc/reports.ts";
-import { type AscClientProvider, createProgram } from "../src/cli.ts";
+import type { AscClientProvider } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
 import { generateP256Pem } from "./helpers.ts";
+import { runCli as run } from "./team-harness.ts";
 
 const ISSUER = "69a6de70-03db-47e3-e053-5b8c7c11a4d1";
 const TEAM = ["--issuer-id", ISSUER];
@@ -36,36 +36,6 @@ function mockClient(overrides: Partial<AscClient> = {}) {
     ...overrides,
   };
   return { client, provider: vi.fn<AscClientProvider>(() => client) };
-}
-
-/** Runs the CLI, capturing stdout, stderr and the exit code. */
-async function run(args: string[], provider: AscClientProvider) {
-  let stderr = "";
-  const program = createProgram(provider);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return {
-    exitCode,
-    stderr,
-    json: () => JSON.parse(stdout) as Record<string, unknown>,
-  };
 }
 
 beforeEach(() => {

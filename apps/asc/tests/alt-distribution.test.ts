@@ -1,26 +1,10 @@
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { type AscClientProvider, createProgram } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
-
-/** A client whose methods fail unless a test gives them an implementation. */
-function mockClient(overrides: Partial<AscClient> = {}): AscClient {
-  const fail = () => Promise.reject(new Error("unexpected call"));
-  return {
-    get: vi.fn(fail) as AscClient["get"],
-    post: vi.fn(fail) as AscClient["post"],
-    patch: vi.fn(fail) as AscClient["patch"],
-    delete: vi.fn(fail) as AscClient["delete"],
-    upload: vi.fn(fail) as AscClient["upload"],
-    download: vi.fn(fail) as AscClient["download"],
-    downloadSigned: vi.fn(fail) as AscClient["downloadSigned"],
-    ...overrides,
-  };
-}
+import { mockClient, runCli } from "./team-harness.ts";
 
 /** Answers GETs by path; anything else rejects. */
 function getByPath(responses: Record<string, unknown>): AscClient["get"] {
@@ -33,32 +17,8 @@ function getByPath(responses: Record<string, unknown>): AscClient["get"] {
   ) as AscClient["get"];
 }
 
-/** Runs the CLI, capturing stdout, stderr and the exit code. */
-async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  const provider: AscClientProvider = () => client;
-  const program = createProgram(provider);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(["alt-distribution", ...args], { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
-}
+const run = (args: string[], client: AscClient) =>
+  runCli(["alt-distribution", ...args], client);
 
 const workdir = () => mkdtemp(join(tmpdir(), "asc-alt-distribution-"));
 const exists = (path: string) =>

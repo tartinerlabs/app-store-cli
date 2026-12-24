@@ -11,52 +11,20 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient } from "../src/asc/client.ts";
-import { decryptFile, encryptFile, openGitStore } from "../src/asc/store.ts";
-import { type AscClientProvider, createProgram } from "../src/cli.ts";
+import * as storeModule from "../src/asc/store.ts";
 import { AscApiError } from "../src/utils/errors.ts";
+import { mockClient, runCli } from "./team-harness.ts";
 
-function mockClient(overrides: Partial<AscClient> = {}): AscClient {
-  const fail = () => Promise.reject(new Error("unexpected call"));
-  return {
-    get: vi.fn(fail) as AscClient["get"],
-    post: vi.fn(fail) as AscClient["post"],
-    patch: vi.fn(fail) as AscClient["patch"],
-    delete: vi.fn(fail) as AscClient["delete"],
-    upload: vi.fn(fail) as AscClient["upload"],
-    download: vi.fn(fail) as AscClient["download"],
-    downloadSigned: vi.fn(fail) as AscClient["downloadSigned"],
-    ...overrides,
-  };
-}
+// The real functions, taken before a test replaces encryptFile below.
+const { decryptFile, encryptFile, openGitStore } = storeModule;
 
+/** Clears the output after each run, so a test can read every run's own. */
 async function run(args: string[], client: AscClient) {
-  let stderr = "";
-  const provider: AscClientProvider = () => client;
-  const program = createProgram(provider);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
+  const result = await runCli(args, client);
   vi.mocked(console.log).mockClear();
-  return { exitCode, stdout, stderr };
+  return result;
 }
 
 const PASSPHRASE = "correct horse battery staple";
@@ -84,6 +52,14 @@ function storeFiles(remote: string): string[] {
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.stubEnv("ASC_SIGNING_PASSPHRASE", PASSPHRASE);
+  // The commands must leave the cost at its default, which takes most of the
+  // time here, so encrypt with the cheap one. Decrypting reads it from the file.
+  vi.spyOn(storeModule, "encryptFile").mockImplementation(
+    (passphrase, path, plaintext, params) => {
+      expect(params).toBeUndefined();
+      return encryptFile(passphrase, path, plaintext, FAST);
+    },
+  );
 });
 
 afterEach(() => {
@@ -106,6 +82,11 @@ describe("store encryption", () => {
     await expect(
       decryptFile("another passphrase", "certs/a.key.enc", sealed),
     ).rejects.toThrow("passphrase is wrong");
+  });
+
+  it("should write the format version and the default scrypt cost", async () => {
+    const sealed = await encryptFile(PASSPHRASE, "x", new Uint8Array([1]));
+    expect([...sealed.subarray(4, 8)]).toEqual([1, 17, 8, 1]);
   });
 
   it("should refuse an unknown version and tampered parameters", async () => {

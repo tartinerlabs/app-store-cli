@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import {
   type AscClient,
@@ -10,13 +9,10 @@ import {
   type Fetch,
 } from "../src/asc/client.ts";
 import { createS3Uploader, type S3Uploader, signV4 } from "../src/asc/s3.ts";
-import {
-  type AscClientProvider,
-  createProgram,
-  type ProgramOptions,
-} from "../src/cli.ts";
+import type { AscClientProvider } from "../src/cli.ts";
 import { AscApiError, InvalidInputError } from "../src/utils/errors.ts";
 import { generateP256Pem } from "./helpers.ts";
+import { runCli as run } from "./team-harness.ts";
 
 const ISSUER = "69a6de70-03db-47e3-e053-5b8c7c11a4d1";
 const TEAM = ["--issuer-id", ISSUER];
@@ -30,36 +26,6 @@ const ATTRIBUTES = {
   bucket: "notary-submissions-prod",
   object: "prod/AAAA/upload.zip",
 };
-
-/** Runs the CLI, capturing stdout, stderr and the exit code. */
-async function run(
-  args: string[],
-  provider: AscClientProvider,
-  options?: ProgramOptions,
-) {
-  let stderr = "";
-  const program = createProgram(provider, options);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
-}
 
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});

@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AscClient, AscQuery } from "../src/asc/client.ts";
-import { type AscClientProvider, createProgram } from "../src/cli.ts";
+import type { AscClientProvider } from "../src/cli.ts";
 import { AscApiError } from "../src/utils/errors.ts";
+import { runCli as run } from "./team-harness.ts";
 
 /** A client answering reads from `routes` (unknown paths are a 404) and recording writes. */
 function routed(routes: Record<string, unknown>) {
@@ -48,31 +48,6 @@ function routed(routes: Record<string, unknown>) {
   };
   const provider = vi.fn<AscClientProvider>(() => client);
   return { client, provider };
-}
-
-async function run(args: string[], provider: AscClientProvider) {
-  let stderr = "";
-  const program = createProgram(provider);
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
 }
 
 beforeEach(() => {

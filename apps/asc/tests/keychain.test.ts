@@ -1,43 +1,20 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { runSecurity } from "../src/asc/security.ts";
-import { createProgram } from "../src/cli.ts";
 import { CredentialsError, LocalCommandError } from "../src/utils/errors.ts";
+import { runCli } from "./team-harness.ts";
 
 // Never runs /usr/bin/security: every call goes to this mock.
 vi.mock("../src/asc/security.ts", () => ({ runSecurity: vi.fn() }));
 const security = vi.mocked(runSecurity);
 
-async function run(args: string[]) {
-  let stderr = "";
-  // Local commands must not ask for an App Store Connect key.
-  const program = createProgram(() => {
+/** Local commands must not ask for an App Store Connect key. */
+const run = (args: string[]) =>
+  runCli(args, () => {
     throw new CredentialsError("no key");
   });
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
-}
 
 // Built from parts so secret scanners do not read the fixture as a key.
 const PASSWORD = ["fixture", "keychain", "password"].join("-");

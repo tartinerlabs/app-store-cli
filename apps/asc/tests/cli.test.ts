@@ -15,6 +15,7 @@ import {
   UnexpectedResponseError,
 } from "../src/utils/errors.ts";
 import { appleIncludes } from "./apple-includes.ts";
+import { runCli as run } from "./team-harness.ts";
 
 /** Write (and report download) methods for read-only tests: any call fails the test. */
 function noWrites(): Pick<
@@ -40,37 +41,6 @@ function respond(body: unknown) {
   };
   const provider = vi.fn<AscClientProvider>(() => client);
   return { client, provider };
-}
-
-/** Runs the CLI, capturing stdout, stderr and the exit code. */
-async function run(
-  args: string[],
-  provider: AscClientProvider,
-  options?: ProgramOptions,
-) {
-  let stderr = "";
-  const program = createProgram(provider, options);
-  // Subcommands inherit both settings when they are created, so set them on each.
-  const all = (command: Command): Command[] => [
-    command,
-    ...command.commands.flatMap(all),
-  ];
-  for (const command of all(program)) {
-    command.exitOverride().configureOutput({
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
-  }
-  const exitCode = await program
-    .parseAsync(args, { from: "user" })
-    .then(() => 0)
-    .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
-  const stdout = vi
-    .mocked(console.log)
-    .mock.calls.map(([text]) => text)
-    .join("\n");
-  return { exitCode, stdout, stderr };
 }
 
 const empty = {

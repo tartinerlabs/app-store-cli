@@ -25,16 +25,17 @@ export function mockClient(overrides: Partial<AscClient> = {}): AscClient {
 /** Runs the CLI, capturing stdout (console.log must be spied on), stderr and the exit code. */
 export async function runCli(
   args: string[],
-  client: AscClient,
+  client: AscClient | AscClientProvider,
   options: ProgramOptions = {},
 ) {
   let stderr = "";
-  const provider: AscClientProvider = () => client;
+  const provider = typeof client === "function" ? client : () => client;
   const program = createProgram(provider, options);
   const all = (command: Command): Command[] => [
     command,
     ...command.commands.flatMap(all),
   ];
+  // Subcommands inherit both settings when they are created, so set them on each.
   for (const command of all(program)) {
     command.exitOverride().configureOutput({
       writeErr: (text) => {
@@ -50,5 +51,5 @@ export async function runCli(
     .mocked(console.log)
     .mock.calls.map(([text]) => text)
     .join("\n");
-  return { exitCode, stdout, stderr };
+  return { exitCode, stdout, stderr, json: () => JSON.parse(stdout) };
 }
