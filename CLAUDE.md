@@ -32,7 +32,7 @@ Paths in this section are relative to `apps/asc`.
 
 `src/index.ts` calls `createProgram(getClient, options)` in `src/cli.ts`, which holds all the Commander wiring. The files in `src/commands/` hold no wiring, only Zod input schemas and functions that take an `AscClient` and the parsed input and return the result to print. They do not match commands one to one: `versions` is in `versions.ts`, `version-check.ts` and `release.ts`, and `iap.ts` also holds `subscriptions`. The imports at the top of `cli.ts` show what is where.
 
-- **`run`** in `cli.ts` validates the input, gets the client, prints the result as one JSON document on stdout and turns errors into `[kind] message` on stderr with exit code 1. Notes and progress go to `stderr(command)`.
+- **`run`** in `src/cli/context.ts` validates the input, gets the client, prints the result as one JSON document on stdout and turns errors into `[kind] message` on stderr with exit code 1. Notes and progress go to `stderr(command)`.
 - **`runWrite`** wraps `run` for writes and logs each one to `~/Library/Logs/asc/writes.jsonl` (`src/asc/write-log.ts`). Only `src/index.ts` passes the logger, so tests never touch that file. `runLocalWrite` is for commands that need no key.
 - **`AscClient`** in `src/asc/client.ts` is what tests mock. `get`, `post`, `patch`, `delete` and `download` sign a fresh token and refuse any host but Apple's API. `upload` and `downloadSigned` send no token and accept any `https` URL, so give them only URLs from Apple's response.
 - **Errors**: throw a class from `src/utils/errors.ts` and handle new ones in `classifyError`. A plain `Error` prints only "Unexpected error". The generic 403 message names no role, so a command that needs a certain role or a team key wraps each request to say so (`withRoleHint` in `users.ts`, `write` in `release.ts`). Put that wrapper inside any `try` that throws `UploadIncompleteError`, or the hint is lost. A 409 prints as `[unexpected]` unless the command catches it.
@@ -54,7 +54,7 @@ Do not call `command.error()` inside the function given to `runWrite`: the proce
 - Commander gives the value to the parent when a command and its parent both define an option (`iap --type` and `iap create --type`). Read it with `command.optsWithGlobals()`. The parent's default and parser apply, so validate in the schema. Never define `--dry-run` on a command that has subcommands.
 - `--version` belongs to the root program: a subcommand given it prints the CLI's version and exits 0. Use `--app-version` or `--version-id`.
 - Declare a required option with `.option()`, "(required)" in its description and an error in the schema that names the flag, not with `.requiredOption()`, which skips the `[kind]` format (`aso` does use it).
-- Read a file an option names inside a `try`, as `readBody` in `cli.ts` does, or a missing file gives no useful error.
+- Read a file an option names inside a `try`, as `readBody` in `src/cli/context.ts` does, or a missing file gives no useful error.
 - Zod drops unknown keys without an error, so an option whose name differs from its schema field must be mapped by hand in `cli.ts`, or it is ignored.
 - IDs that go into a request path use `appIdSchema` or `idSchema` from `src/schemas/common.ts`.
 - Users find a command's rules only in `--help`, so put them in its `.description()` and option descriptions. Keep `README.md` short: it only lists the top-level commands, by hand, so add a new one to its table. Shell completion is generated from the registered commands.

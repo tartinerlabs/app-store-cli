@@ -2,10 +2,7 @@ import { readFile } from "node:fs/promises";
 import { Argument, Command, Option } from "commander";
 import * as z from "zod";
 import pkg from "../package.json" with { type: "json" };
-import type { AscClient, Fetch } from "./asc/client.ts";
-import { chosenKeyId, type CredentialOptions } from "./asc/credentials.ts";
-import { createS3Uploader, type S3Uploader } from "./asc/s3.ts";
-import { invocation, logWrite, type WriteLogger } from "./asc/write-log.ts";
+import type { AscClient } from "./asc/client.ts";
 import {
   ageRatingInput,
   getAgeRating,
@@ -120,7 +117,6 @@ import {
   latestInput,
   listBuilds,
   setBuildCompliance,
-  type WaitDependencies,
   waitForBuild,
   waitInput,
 } from "./commands/builds.ts";
@@ -250,7 +246,6 @@ import {
   setMetadata,
   setMetadataInput,
 } from "./commands/metadata.ts";
-
 import {
   lintInput,
   lintMetadata,
@@ -485,11 +480,7 @@ import {
   submitBetaReview,
   submitBetaReviewInput,
 } from "./commands/testflight.ts";
-import {
-  type StepRunner,
-  updateCheckout,
-  updateInput,
-} from "./commands/update.ts";
+import { updateCheckout, updateInput } from "./commands/update.ts";
 import {
   cancelInvitation,
   cancelInvitationInput,
@@ -552,77 +543,26 @@ import {
 } from "./commands/xcode-cloud.ts";
 import { PLATFORMS } from "./schemas/common.ts";
 import { classifyError } from "./utils/errors.ts";
+import {
+  type AscClientProvider,
+  createContext,
+  type ProgramOptions,
+  stderr,
+  readBody,
+} from "./cli/context.ts";
+import {
+  LIMIT,
+  CURSOR,
+  DRY_RUN,
+  collectList,
+  PRICE_OPTIONS,
+  SUBMIT_HELP,
+  submitOptions,
+  TEAM_KEY,
+  COMMON_NAME,
+} from "./cli/options.ts";
 
-/** Resolves the client inside each command, so a missing key ends that command with an `[auth]` error. */
-export type AscClientProvider = (
-  credentials: CredentialOptions,
-) => AscClient | Promise<AscClient>;
-
-const LIMIT = ["--limit <number>", "maximum number of results, 1 to 200", "50"];
-const CURSOR = [
-  "--cursor <cursor>",
-  "read the next page: the nextCursor value from the previous result",
-] as const;
-const DRY_RUN = [
-  "--dry-run",
-  "change nothing; only print what the command would change",
-] as const;
-
-/** Where a command writes progress and notes: stderr, or what tests capture. */
-function stderr(command: Command): (text: string) => void {
-  return (
-    command.configureOutput().writeErr ??
-    ((text: string) => process.stderr.write(text))
-  );
-}
-
-/** The text from --body or the file named by --body-file; `what` names it in errors. */
-async function readBody(
-  command: Command,
-  options: { body?: string; bodyFile?: string },
-  what: string,
-): Promise<string> {
-  if (options.body !== undefined && options.bodyFile !== undefined) {
-    return command.error(
-      "[invalid_input] Give --body or --body-file, not both.",
-    );
-  }
-  if (options.body !== undefined) return options.body;
-  if (options.bodyFile === undefined) {
-    return command.error(
-      `[invalid_input] Give the ${what} with --body or --body-file.`,
-    );
-  }
-  try {
-    return await readFile(options.bodyFile, "utf8");
-  } catch {
-    return command.error(
-      `[invalid_input] Could not read the --body-file ${options.bodyFile}.`,
-    );
-  }
-}
-
-/** Collects a repeatable, comma-separated option such as --email a,b --email c. */
-function collectList(value: string, previous: string[] = []): string[] {
-  return [
-    ...previous,
-    ...value
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean),
-  ];
-}
-
-/** Clock and sleep for `builds wait`, fetch for `metadata lint`'s URL checks, and the S3 upload for `notarize submit`; tests pass fakes. */
-export type ProgramOptions = Partial<
-  Pick<WaitDependencies, "sleep" | "now"> & { fetch: Fetch }
-> & {
-  notaryUpload?: S3Uploader;
-  /** Runs `asc update`'s git and bun steps; tests pass a fake. */
-  runStep?: StepRunner;
-  /** Saves each write that is not a dry run; without it, as in tests, nothing is logged. */
-  writeLog?: WriteLogger;
-};
+export type { AscClientProvider, ProgramOptions };
 
 /** The one group a --group option names; the option collects, so more than one is an error. */
 function oneGroup(command: Command, groups: string[] | undefined) {
@@ -639,14 +579,7 @@ function oneGroup(command: Command, groups: string[] | undefined) {
  */
 export function createProgram(
   getClient: AscClientProvider,
-  {
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now = Date.now,
-    fetch: fetchUrl = fetch,
-    notaryUpload = createS3Uploader(),
-    runStep,
-    writeLog,
-  }: ProgramOptions = {},
+  options: ProgramOptions = {},
 ): Command {
   const program = new Command()
     .name("asc")
@@ -664,103 +597,17 @@ export function createProgram(
       "path to the key's .p8 file (default: ASC_PRIVATE_KEY_PATH)",
     );
 
-  /**
-   * Runs a write command: with --dry-run its result is a dry run (`dryRun: true`)
-   * that changes nothing, and a note on stderr says so. Any other run goes in
-   * the write log, without its result when `logResult` is false.
-   */
-  async function runWrite<Schema extends z.ZodType<{ dryRun: boolean }>>(
-    command: Command,
-    schema: Schema,
-    input: unknown,
-    execute: (
-      client: AscClient,
-      input: z.output<Schema>,
-    ) => Promise<{ dryRun: boolean }>,
-    { local = false, logResult = true } = {},
-  ): Promise<void> {
-    /** The change is already made by now, so a log that cannot be written is only a note. */
-    const save: WriteLogger = (entry) => {
-      try {
-        writeLog?.(entry);
-      } catch (error) {
-        stderr(command)(
-          `Note: this command could not be added to the write log: ${error instanceof Error ? error.message : error}\n`,
-        );
-      }
-    };
-    const result = await run(
-      command,
-      schema,
-      input,
-      (client, parsed) => {
-        if (parsed.dryRun) return execute(client, parsed);
-        return logWrite(
-          save,
-          {
-            time: new Date(now()).toISOString(),
-            keyId: local
-              ? undefined
-              : chosenKeyId(program.opts<CredentialOptions>()),
-            ...invocation(command),
-          },
-          client,
-          (recorded) => execute(recorded, parsed),
-          logResult,
-        );
-      },
-      local,
-    );
-    if (result.dryRun) {
-      stderr(command)(
-        "Dry run: nothing was changed. Run the same command without --dry-run to do it.\n",
-      );
-    }
-  }
-
-  /** Like runWrite, for local commands that need no App Store Connect key. */
-  async function runLocalWrite<Schema extends z.ZodType<{ dryRun: boolean }>>(
-    command: Command,
-    schema: Schema,
-    input: unknown,
-    execute: (input: z.output<Schema>) => Promise<{ dryRun: boolean }>,
-  ): Promise<void> {
-    await runWrite(
-      command,
-      schema,
-      input,
-      (_client, parsed) => execute(parsed),
-      { local: true },
-    );
-  }
-
-  /** Validates the input, runs the query, prints its result and returns it. */
-  async function run<Schema extends z.ZodType, Result>(
-    command: Command,
-    schema: Schema,
-    input: unknown,
-    execute: (client: AscClient, input: z.output<Schema>) => Promise<Result>,
-    local = false,
-  ): Promise<Result> {
-    const parsed = schema.safeParse(input);
-    if (!parsed.success) {
-      return command.error(`[invalid_input] ${z.prettifyError(parsed.error)}`);
-    }
-    let result: Result;
-    try {
-      // Local commands (signing install) never ask for the key.
-      const client = local
-        ? ({} as AscClient)
-        : await getClient(program.opts<CredentialOptions>());
-      result = await execute(client, parsed.data);
-    } catch (error) {
-      // Classified messages never carry the token or the private key.
-      const { kind, message } = classifyError(error);
-      return command.error(`[${kind}] ${message}`);
-    }
-    console.log(JSON.stringify(result, null, 2));
-    return result;
-  }
+  const {
+    run,
+    runWrite,
+    runLocalWrite,
+    requireTeamKey,
+    sleep,
+    now,
+    fetchUrl,
+    notaryUpload,
+    runStep,
+  } = createContext(program, getClient, options);
 
   const apps = program
     .command("apps")
@@ -1476,21 +1323,6 @@ export function createProgram(
       );
     });
 
-  const PRICE_OPTIONS = {
-    base: [
-      "--base-territory <code>",
-      "the territory --price is in, such as USA (required)",
-    ],
-    price: [
-      "--price <amount>",
-      "the customer price there, matched to the nearest of Apple's price points (required)",
-    ],
-    override: [
-      "--override <territory=price>",
-      "price a territory by hand instead, such as GBR=3.99; comma-separated or repeated",
-    ],
-  } as const;
-
   iap
     .command("create")
     .description(
@@ -1627,35 +1459,6 @@ export function createProgram(
         uploadIapReviewScreenshot,
       );
     });
-
-  const SUBMIT_HELP =
-    "Refuses one that is missing metadata, has no new version (localize starts one), is in review, or was rejected (resubmit that in App Store Connect). Apple allows one submission without an app version in review at a time per platform, so send several products together: add each with --draft-only, except the last with --with-draft-items. With --dry-run, prints the product, what would go to review and the submission it would use.";
-
-  /** Where a product goes for review, for iap submit and subscriptions submit. */
-  function submitOptions(target: Command): Command {
-    return target
-      .option(
-        "--app <app-id>",
-        "the product's app, from the apps command (required)",
-      )
-      .addOption(
-        new Option(
-          "--platform <platform>",
-          "the review submission's platform; to go with an app version, that version's",
-        )
-          .choices([...PLATFORMS])
-          .default("IOS"),
-      )
-      .option(
-        "--draft-only",
-        "add it to the app's review submission being prepared, or a new one, without submitting",
-      )
-      .option(
-        "--with-draft-items",
-        "submit even when that submission holds other items, which then go for review too",
-      )
-      .option(...DRY_RUN);
-  }
 
   submitOptions(
     iap
@@ -3934,17 +3737,6 @@ export function createProgram(
       await run(command, statusInput, { appId, ...options }, getStatus);
     });
 
-  /** Sales and finance reports refuse individual keys, so say so before calling Apple. */
-  function requireTeamKey(command: Command, needs: string): boolean {
-    const issuerId =
-      program.opts<CredentialOptions>().issuerId ?? process.env.ASC_ISSUER_ID;
-    if (issuerId) return true;
-    command.error(
-      `[permission] ${needs} a team API key, which has an issuer ID: pass --issuer-id or set ASC_ISSUER_ID. Individual keys cannot use them; an Admin creates a team key in App Store Connect → Users and Access → Integrations → Team Keys.`,
-    );
-    return false;
-  }
-
   const VENDOR = new Option(
     "--vendor-number <number>",
     "your vendor number, from Payments and Financial Reports",
@@ -4082,8 +3874,6 @@ export function createProgram(
       );
     });
 
-  const TEAM_KEY =
-    "Needs a team key: individual keys cannot use certificates, profiles, bundle IDs or devices.";
   const KEY_OUT = [
     "--key-out <path>",
     "new file for the private key (PKCS#8 PEM, readable only by you); never overwritten (required)",
@@ -4091,10 +3881,6 @@ export function createProgram(
   const CERT_OUT = [
     "--cert-out <path>",
     "new file for the certificate (DER .cer); never overwritten (required)",
-  ] as const;
-  const COMMON_NAME = [
-    "--common-name <name>",
-    "the CSR's common name; Apple names the certificate itself",
   ] as const;
 
   const certificates = program
