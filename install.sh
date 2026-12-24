@@ -27,10 +27,14 @@ main() {
     curl -fsSL -o "$temporary/$file" "$releases/latest/download/$file" ||
       fail "could not download $file from $releases. Nothing was installed."
   done
-  (cd "$temporary" && shasum -a 256 -c SHA256SUMS >/dev/null) ||
-    fail "the downloads do not match their checksums. Nothing was installed."
-
+  # One at a time: shasum -c passes over a file that SHA256SUMS does not list.
   for tool in asc aso; do
+    (cd "$temporary" && grep " $tool-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c - >/dev/null) ||
+      fail "$tool does not match its checksum. Nothing was installed."
+  done
+
+  # asc last: if this stops after aso, the old asc can still finish with asc update.
+  for tool in aso asc; do
     chmod 755 "$temporary/$tool-darwin-arm64"
     # Replaces a link itself, not the file it points to.
     mv -f "$temporary/$tool-darwin-arm64" "$directory/$tool"
