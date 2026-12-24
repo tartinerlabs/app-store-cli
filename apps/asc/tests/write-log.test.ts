@@ -295,10 +295,10 @@ describe("the write log", () => {
       path,
     );
 
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
     const lines = (await readFile(path, "utf8")).trimEnd().split("\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe("{}");
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
 
   it("records a write interrupted after its request went through", async () => {
