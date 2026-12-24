@@ -3,8 +3,9 @@ import { Argument, Command, Option } from "commander";
 import * as z from "zod";
 import pkg from "../package.json" with { type: "json" };
 import type { AscClient, Fetch } from "./asc/client.ts";
-import type { CredentialOptions } from "./asc/credentials.ts";
+import { chosenKeyId, type CredentialOptions } from "./asc/credentials.ts";
 import { createS3Uploader, type S3Uploader } from "./asc/s3.ts";
+import { invocation, logWrite, type WriteLogger } from "./asc/write-log.ts";
 import {
   ageRatingInput,
   getAgeRating,
@@ -619,6 +620,8 @@ export type ProgramOptions = Partial<
   notaryUpload?: S3Uploader;
   /** Runs `asc update`'s git and bun steps; tests pass a fake. */
   runStep?: StepRunner;
+  /** Saves each write that is not a dry run; without it, as in tests, nothing is logged. */
+  writeLog?: WriteLogger;
 };
 
 /** The one group a --group option names; the option collects, so more than one is an error. */
@@ -642,6 +645,7 @@ export function createProgram(
     fetch: fetchUrl = fetch,
     notaryUpload = createS3Uploader(),
     runStep,
+    writeLog,
   }: ProgramOptions = {},
 ): Command {
   const program = new Command()
@@ -662,9 +666,10 @@ export function createProgram(
 
   /**
    * Runs a write command: with --dry-run its result is a dry run (`dryRun: true`)
-   * that changes nothing, and a note on stderr says so.
+   * that changes nothing, and a note on stderr says so. Any other run goes in
+   * the write log, without its result when `logResult` is false.
    */
-  async function runWrite<Schema extends z.ZodType>(
+  async function runWrite<Schema extends z.ZodType<{ dryRun: boolean }>>(
     command: Command,
     schema: Schema,
     input: unknown,
@@ -672,9 +677,40 @@ export function createProgram(
       client: AscClient,
       input: z.output<Schema>,
     ) => Promise<{ dryRun: boolean }>,
-    local = false,
+    { local = false, logResult = true } = {},
   ): Promise<void> {
-    const result = await run(command, schema, input, execute, local);
+    /** The change is already made by now, so a log that cannot be written is only a note. */
+    const save: WriteLogger = (entry) => {
+      try {
+        writeLog?.(entry);
+      } catch (error) {
+        stderr(command)(
+          `Note: this command could not be added to the write log: ${error instanceof Error ? error.message : error}\n`,
+        );
+      }
+    };
+    const result = await run(
+      command,
+      schema,
+      input,
+      (client, parsed) => {
+        if (parsed.dryRun) return execute(client, parsed);
+        return logWrite(
+          save,
+          {
+            time: new Date(now()).toISOString(),
+            keyId: local
+              ? undefined
+              : chosenKeyId(program.opts<CredentialOptions>()),
+            ...invocation(command),
+          },
+          client,
+          (recorded) => execute(recorded, parsed),
+          logResult,
+        );
+      },
+      local,
+    );
     if (result.dryRun) {
       stderr(command)(
         "Dry run: nothing was changed. Run the same command without --dry-run to do it.\n",
@@ -683,7 +719,7 @@ export function createProgram(
   }
 
   /** Like runWrite, for local commands that need no App Store Connect key. */
-  async function runLocalWrite<Schema extends z.ZodType>(
+  async function runLocalWrite<Schema extends z.ZodType<{ dryRun: boolean }>>(
     command: Command,
     schema: Schema,
     input: unknown,
@@ -694,7 +730,7 @@ export function createProgram(
       schema,
       input,
       (_client, parsed) => execute(parsed),
-      true,
+      { local: true },
     );
   }
 
@@ -4825,7 +4861,11 @@ export function createProgram(
       if (method === "GET") {
         await run(command, apiInput, input, apiGet);
       } else {
-        await runWrite(command, apiInput, input, apiWrite);
+        // Its result holds the request body and Apple's raw response, where
+        // other commands leave out passwords and secrets.
+        await runWrite(command, apiInput, input, apiWrite, {
+          logResult: false,
+        });
       }
     });
 
@@ -4852,7 +4892,7 @@ export function createProgram(
     });
 
   /** Starts a run with `start` or `rerun`, then with --wait polls it and exits 1 unless it succeeded. */
-  async function startAndWait<Schema extends z.ZodType>(
+  async function startAndWait<Schema extends z.ZodType<{ dryRun: boolean }>>(
     command: Command,
     schema: Schema,
     input: Record<string, unknown>,

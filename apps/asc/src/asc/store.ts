@@ -154,7 +154,7 @@ export interface SigningStore {
 }
 
 /** Hides credentials in a URL, such as a token in https://user:token@host. */
-function redact(text: string): string {
+export function redact(text: string): string {
   return text.replace(/\/\/[^/@\s]+@/g, "//***@");
 }
 
