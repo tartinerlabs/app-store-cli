@@ -103,3 +103,7 @@ Tests need no key and no network. They run `createProgram` with a mocked client 
 ## How `aso` works
 
 `createProgram(client, { now })` in `apps/aso/src/cli.ts` wires `keywords lint` (no requests), `ranks check` and `competitors diff`. Tests mock `AppStoreClient` (`src/appstore/client.ts`), which leaves 3 seconds between requests to stay under Apple's limit of about 20 a minute per IP, and retries after 60 and 120 seconds. It has its own `src/utils/errors.ts`.
+
+## Agent skills
+
+`skills/asc` and `skills/aso` are what users install to teach their agent these tools. They hold what `--help` leaves out: the order of steps, which id goes where, and traps. Nothing checks them against the code, so when a command, option, output field or refusal changes, search `skills/` for it and update the text in the same change. Show writes there with `--dry-run`, since agents copy the examples.
