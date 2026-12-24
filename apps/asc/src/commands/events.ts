@@ -584,7 +584,7 @@ export async function submitEvent(
     type: "appEvents",
     id: input.eventId,
   } as const;
-  const draft = await reviewDraft(client, input.appId, input.platform, item);
+  const draft = await reviewDraft(client, input.appId, input.platform, [item]);
   if (input.dryRun) {
     const live = await client.get<AscDocument<EventAttributes>>(
       `/v1/apps/${input.appId}/appEvents`,
@@ -608,7 +608,6 @@ export async function submitEvent(
     input.appId,
     input.platform,
     draft,
-    item,
   ).catch((error: unknown) => {
     // Apple answers 409 or 422 when it will not take the event; the limit on events at once is one cause.
     if (

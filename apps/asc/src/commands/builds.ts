@@ -210,8 +210,8 @@ export async function waitForBuild(
       const minutes = `${input.timeout} minute${input.timeout === 1 ? "" : "s"}`;
       throw new WaitTimeoutError(
         lastSeen === "not visible yet"
-          ? `Build ${input.buildNumber} did not appear within ${minutes}; check its number, version and platform with the builds command, or run this again if the upload is recent.`
-          : `Build ${input.buildNumber} was still ${lastSeen === "PROCESSING" ? "processing" : lastSeen} after ${minutes}; run the command again to keep waiting.`,
+          ? `Build ${input.buildNumber} did not appear within ${minutes}; check its number, version and platform with the builds command, or keep waiting with builds wait if the upload is recent.`
+          : `Build ${input.buildNumber} was still ${lastSeen === "PROCESSING" ? "processing" : lastSeen} after ${minutes}; keep waiting with builds wait.`,
       );
     }
     await sleep(delayMs);

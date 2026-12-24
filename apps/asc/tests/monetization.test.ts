@@ -275,55 +275,6 @@ describe("iap writes", () => {
     expect(result.exitCode).toBe(1);
   });
 
-  it("should update an existing locale and create a new one", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1/inAppPurchaseLocalizations": list([
-        {
-          type: "inAppPurchaseLocalizations",
-          id: "L1",
-          attributes: { locale: "en-US", name: "Coins", description: "Old" },
-        },
-      ]),
-    });
-    await run(
-      [
-        "iap",
-        "localize",
-        "IAP1",
-        "--locale",
-        "en-US",
-        "--name",
-        "Coins",
-        "--description",
-        "New",
-      ],
-      provider,
-    );
-    expect(client.patch).toHaveBeenCalledWith(
-      "/v1/inAppPurchaseLocalizations/L1",
-      {
-        data: {
-          type: "inAppPurchaseLocalizations",
-          id: "L1",
-          attributes: { description: "New" },
-        },
-      },
-    );
-    await run(
-      ["iap", "localize", "IAP1", "--locale", "fr-FR", "--name", "Pièces"],
-      provider,
-    );
-    expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseLocalizations", {
-      data: {
-        type: "inAppPurchaseLocalizations",
-        attributes: { locale: "fr-FR", name: "Pièces" },
-        relationships: {
-          inAppPurchaseV2: { data: { type: "inAppPurchases", id: "IAP1" } },
-        },
-      },
-    });
-  });
-
   it("should match the nearest price point and send the whole schedule", async () => {
     const { client, provider } = mock({
       "/v2/inAppPurchases/IAP1/iapPriceSchedule": {
@@ -614,225 +565,904 @@ describe("iap writes", () => {
     });
     expect(client.post).not.toHaveBeenCalled();
   });
+});
 
-  it("should refuse to submit a product missing metadata", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "MISSING_METADATA" },
+/** A product or group with versions, oldest first, as `include=versions` returns it. */
+function versioned(
+  type: "inAppPurchases" | "subscriptions" | "subscriptionGroups",
+  id: string,
+  states: string[],
+  attributes: Record<string, unknown> = {},
+) {
+  const versionType = `${type.slice(0, -1)}Versions`;
+  const versions = states.map((state, index) => ({
+    type: versionType,
+    id: `${id}-V${index + 1}`,
+    attributes: { version: index + 1, state },
+  }));
+  return {
+    resource: {
+      type,
+      id,
+      attributes,
+      relationships: {
+        versions: {
+          data: versions.map(({ id }) => ({ type: versionType, id })),
         },
       },
+    },
+    versions,
+  };
+}
+
+const listOf = (...items: ReturnType<typeof versioned>[]) =>
+  list(
+    items.map(({ resource }) => resource),
+    items.flatMap(({ versions }) => versions),
+  );
+
+const iap = (
+  id: string,
+  states: string[],
+  state = "READY_TO_SUBMIT",
+  inAppPurchaseType = "CONSUMABLE",
+) => versioned("inAppPurchases", id, states, { state, inAppPurchaseType });
+
+/** Approved by its own state; it lists no version. */
+const APPROVED_IAP = iap("IAP0", [], "APPROVED");
+
+/** The app's review submissions being prepared, each with its items as [relationship, id]. */
+function drafts(
+  ...entries: { id: string; platform?: string; items: [string, string][] }[]
+) {
+  return {
+    "/v1/reviewSubmissions": list(
+      entries.map(({ id, platform }) => ({
+        type: "reviewSubmissions",
+        id,
+        attributes: { platform: platform ?? null, state: "READY_FOR_REVIEW" },
+      })),
+    ),
+    ...Object.fromEntries(
+      entries.map(({ id, items }) => [
+        `/v1/reviewSubmissions/${id}/items`,
+        list(
+          items.map(([relationship, itemId], index) => ({
+            type: "reviewSubmissionItems",
+            id: `ITEM${index}`,
+            relationships: {
+              [relationship]: {
+                data: { type: `${relationship}s`, id: itemId },
+              },
+            },
+          })),
+        ),
+      ]),
+    ),
+  };
+}
+
+const CREATED = {
+  "POST /v1/reviewSubmissions": {
+    data: { type: "reviewSubmissions", id: "RS1" },
+  },
+  "PATCH /v1/reviewSubmissions/RS1": {
+    data: {
+      type: "reviewSubmissions",
+      id: "RS1",
+      attributes: { state: "WAITING_FOR_REVIEW" },
+    },
+  },
+};
+
+/** The relationship and id of each item added to a review submission, in order. */
+function itemsAdded(client: AscClient) {
+  return vi
+    .mocked(client.post)
+    .mock.calls.filter(([path]) => path === "/v1/reviewSubmissionItems")
+    .map(([, body]) => {
+      const { reviewSubmission, ...item } = (
+        body as {
+          data: {
+            relationships: Record<
+              string,
+              { data: { type: string; id: string } }
+            >;
+          };
+        }
+      ).data.relationships;
+      for (const [name, { data }] of Object.entries(item)) {
+        expect(data.type).toBe(`${name}s`);
+      }
+      return [
+        reviewSubmission?.data.id,
+        ...Object.entries(item).map(([name, { data }]) => `${name} ${data.id}`),
+      ];
     });
-    const result = await run(["iap", "submit", "IAP1"], provider);
+}
+
+/** Runs the command as a dry run and for real, expecting both to refuse without writing. */
+async function expectRefusal(
+  args: string[],
+  routes: Record<string, Route>,
+  message: string,
+) {
+  for (const flags of [["--dry-run"], []]) {
+    const { client, provider } = mock(routes);
+    const result = await run([...args, ...flags], provider);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
+    expect(result.stderr).toContain(message);
     expect(client.post).not.toHaveBeenCalled();
-  });
+    expect(client.patch).not.toHaveBeenCalled();
+  }
+}
 
-  it("should submit a product that is ready", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-      },
-    });
-    const result = await run(["iap", "submit", "IAP1"], provider);
-    expect(result.exitCode).toBe(0);
-    expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseSubmissions", {
-      data: {
-        type: "inAppPurchaseSubmissions",
-        relationships: {
-          inAppPurchaseV2: { data: { type: "inAppPurchases", id: "IAP1" } },
-        },
-      },
-    });
+describe("localize", () => {
+  const localization = (
+    id: string,
+    locale: string,
+    name: string,
+    description?: string,
+  ) => ({ type: "x", id, attributes: { locale, name, description } });
+  /** IAP1 with its versions, and each version's localizations by version id. */
+  const routes = (
+    states: string[],
+    texts: Record<string, ReturnType<typeof localization>[]>,
+  ) => ({
+    "/v2/inAppPurchases/IAP1/versions": list(
+      versioned("inAppPurchases", "IAP1", states).versions,
+    ),
+    ...Object.fromEntries(
+      Object.entries(texts).map(([id, items]) => [
+        `/v1/inAppPurchaseVersions/${id}/localizations`,
+        list(items),
+      ]),
+    ),
   });
+  const localize = (locale: string, name: string) => [
+    "iap",
+    "localize",
+    "IAP1",
+    "--locale",
+    locale,
+    "--name",
+    name,
+  ];
 
-  it("should ask for --app in a dry run without it", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-      },
-    });
-    const result = await run(["iap", "submit", "IAP1", "--dry-run"], provider);
-    expect(result.exitCode).toBe(0);
-    const output = JSON.parse(result.stdout);
-    expect(output.dryRun).toBe(true);
-    expect(output.firstInAppPurchase).toBeNull();
-    expect(output.note).toContain("Pass --app");
-    expect(client.post).not.toHaveBeenCalled();
-  });
-
-  it("should refuse to submit an app's first in-app purchase", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-      },
-      "/v1/apps/123/inAppPurchasesV2": list([
-        {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-        {
-          type: "inAppPurchases",
-          id: "IAP2",
-          attributes: { state: "MISSING_METADATA" },
-        },
-      ]),
-      "/v1/apps/123/subscriptionGroups": list([
-        { type: "subscriptionGroups", id: "G1", attributes: {} },
-      ]),
-      "/v1/subscriptionGroups/G1/subscriptions": list([
-        {
-          type: "subscriptions",
-          id: "SUB1",
-          attributes: { state: "WAITING_FOR_REVIEW" },
-        },
-      ]),
-    });
-    const dry = await run(
-      ["iap", "submit", "IAP1", "--app", "123", "--dry-run"],
-      provider,
-    );
-    expect(dry.exitCode).toBe(0);
-    expect(JSON.parse(dry.stdout)).toMatchObject({
-      dryRun: true,
-      firstInAppPurchase: true,
-      note: expect.stringContaining("App Store Connect website"),
-    });
-    expect(client.get).toHaveBeenCalledWith(
-      "/v1/apps/123/inAppPurchasesV2",
-      expect.objectContaining({ "fields[inAppPurchases]": "state" }),
-    );
-
-    const result = await run(
-      ["iap", "submit", "IAP1", "--app", "123"],
-      provider,
-    );
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("[invalid_input]");
-    expect(result.stderr).toContain("first in-app purchase");
-    expect(client.post).not.toHaveBeenCalled();
-  });
-
-  it("should submit when another of the app's purchases was approved", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-      },
-      "/v1/apps/123/inAppPurchasesV2": list([
-        {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-        {
-          type: "inAppPurchases",
-          id: "IAP0",
-          attributes: { state: "DEVELOPER_REMOVED_FROM_SALE" },
-        },
-      ]),
-    });
-    const result = await run(
-      ["iap", "submit", "IAP1", "--app", "123"],
-      provider,
-    );
-    expect(result.exitCode).toBe(0);
-    expect(client.post).toHaveBeenCalledWith(
-      "/v1/inAppPurchaseSubmissions",
-      expect.anything(),
-    );
-  });
-  it("should refuse an --app the purchase does not belong to", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-      },
-      "/v1/apps/999/inAppPurchasesV2": list([
-        {
-          type: "inAppPurchases",
-          id: "OTHER",
-          attributes: { state: "APPROVED" },
-        },
-      ]),
-    });
-    for (const flags of [[], ["--dry-run"]]) {
-      const result = await run(
-        ["iap", "submit", "IAP1", "--app", "999", ...flags],
+  it.each(["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED"])(
+    "should change and add locales in a version that is %s",
+    async (state) => {
+      const { client, provider } = mock(
+        routes(["APPROVED", state], {
+          "IAP1-V1": [localization("OLD", "en-US", "Coins", "Live")],
+          "IAP1-V2": [localization("L1", "en-US", "Coins", "Draft")],
+        }),
+      );
+      await run(
+        [...localize("en-US", "Coins"), "--description", "New"],
         provider,
       );
-      expect(result.exitCode).toBe(1);
-      expect(result.stderr).toContain("[invalid_input]");
-      expect(result.stderr).toContain("IAP1 does not belong to app 999");
-    }
-    expect(client.post).not.toHaveBeenCalled();
-  });
+      expect(client.patch).toHaveBeenCalledWith(
+        "/v2/inAppPurchaseLocalizations/L1",
+        {
+          data: {
+            type: "inAppPurchaseLocalizations",
+            id: "L1",
+            attributes: { description: "New" },
+          },
+        },
+      );
+      expect(client.post).not.toHaveBeenCalled();
+      await run(localize("fr-FR", "Pièces"), provider);
+      expect(client.post).toHaveBeenCalledTimes(1);
+      expect(client.post).toHaveBeenCalledWith(
+        "/v2/inAppPurchaseLocalizations",
+        {
+          data: {
+            type: "inAppPurchaseLocalizations",
+            attributes: { locale: "fr-FR", name: "Pièces" },
+            relationships: {
+              version: {
+                data: { type: "inAppPurchaseVersions", id: "IAP1-V2" },
+              },
+            },
+          },
+        },
+      );
+    },
+  );
 
-  it("should submit when one of the app's subscriptions was approved", async () => {
-    const { client, provider } = mock({
-      "/v2/inAppPurchases/IAP1": {
-        data: {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
+  const NEW_VERSION = {
+    "POST /v1/inAppPurchaseVersions": {
+      data: {
+        type: "inAppPurchaseVersions",
+        id: "IAP1-V2",
+        attributes: { version: 2, state: "PREPARE_FOR_SUBMISSION" },
       },
-      "/v1/apps/123/inAppPurchasesV2": list([
-        {
-          type: "inAppPurchases",
-          id: "IAP1",
-          attributes: { state: "READY_TO_SUBMIT" },
-        },
-      ]),
-      "/v1/apps/123/subscriptionGroups": list([
-        { type: "subscriptionGroups", id: "G1", attributes: {} },
-      ]),
-      "/v1/subscriptionGroups/G1/subscriptions": list([
-        {
-          type: "subscriptions",
-          id: "SUB1",
-          attributes: { state: "APPROVED" },
-        },
-      ]),
-    });
+    },
+  };
+
+  it("should start a new version when the newest is approved", async () => {
+    const { client, provider } = mock(
+      routes(["APPROVED"], {
+        "IAP1-V1": [localization("OLD", "en-US", "Coins", "Live")],
+        "IAP1-V2": [localization("COPY", "en-US", "Coins", "Live")],
+      }),
+      NEW_VERSION,
+    );
     const dry = await run(
-      ["iap", "submit", "IAP1", "--app", "123", "--dry-run"],
+      [...localize("en-US", "Gems"), "--dry-run"],
       provider,
     );
-    expect(JSON.parse(dry.stdout)).toMatchObject({
+    expect(dry.json()).toMatchObject({
       dryRun: true,
-      firstInAppPurchase: false,
+      version: { id: "IAP1-V1", version: 1, state: "APPROVED" },
+      newVersion: true,
+      current: { id: "OLD", name: "Coins", description: "Live" },
+      changes: { name: "Gems" },
     });
+    expect(client.post).not.toHaveBeenCalled();
+
+    vi.mocked(console.log).mockClear();
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith("/v1/inAppPurchaseVersions", {
+      data: {
+        type: "inAppPurchaseVersions",
+        relationships: {
+          inAppPurchase: { data: { type: "inAppPurchases", id: "IAP1" } },
+        },
+      },
+    });
+    expect(client.patch).toHaveBeenCalledWith(
+      "/v2/inAppPurchaseLocalizations/COPY",
+      expect.objectContaining({
+        data: expect.objectContaining({ attributes: { name: "Gems" } }),
+      }),
+    );
+    expect(result.json()).toMatchObject({
+      dryRun: false,
+      createdVersion: { id: "IAP1-V2", version: 2 },
+      id: "COPY",
+    });
+    expect(result.json()).not.toHaveProperty("notCopied");
+  });
+
+  it("should keep the old description and name the locales a new version did not copy", async () => {
+    const { client, provider } = mock(
+      routes(["APPROVED"], {
+        "IAP1-V1": [
+          localization("OLD", "en-US", "Coins", "Live"),
+          localization("OLD-FR", "fr-FR", "Pièces"),
+        ],
+        "IAP1-V2": [],
+      }),
+      NEW_VERSION,
+    );
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(client.patch).not.toHaveBeenCalled();
+    expect(client.post).toHaveBeenLastCalledWith(
+      "/v2/inAppPurchaseLocalizations",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attributes: { locale: "en-US", name: "Gems", description: "Live" },
+        }),
+      }),
+    );
+    expect(result.json().notCopied).toEqual(["fr-FR"]);
+  });
+
+  it("should finish what a run that stopped after creating the version left", async () => {
+    // Version 2 was created empty, and saving the text then failed.
+    const { client, provider } = mock(
+      routes(["APPROVED", "PREPARE_FOR_SUBMISSION"], {
+        "IAP1-V1": [
+          localization("OLD", "en-US", "Coins", "Live"),
+          localization("OLD-FR", "fr-FR", "Pièces"),
+        ],
+        "IAP1-V2": [],
+      }),
+    );
+    const dry = await run(
+      [...localize("en-US", "Gems"), "--dry-run"],
+      provider,
+    );
+    const text = { name: "Gems", description: "Live" };
+    expect(dry.json()).toMatchObject({ changes: text, notCopied: ["fr-FR"] });
+    expect(client.post).not.toHaveBeenCalled();
+    vi.mocked(console.log).mockClear();
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith(
+      "/v2/inAppPurchaseLocalizations",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attributes: { locale: "en-US", ...text },
+        }),
+      }),
+    );
+    expect(result.json().notCopied).toEqual(["fr-FR"]);
+  });
+
+  it("should start the first version of a new subscription group", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/subscriptionGroups/G1/versions": list([]),
+        "/v1/subscriptionGroupVersions/GV1/localizations": list([]),
+      },
+      {
+        "POST /v1/subscriptionGroupVersions": {
+          data: { type: "subscriptionGroupVersions", id: "GV1" },
+        },
+      },
+    );
     const result = await run(
-      ["iap", "submit", "IAP1", "--app", "123"],
+      [
+        "subscriptions",
+        "group",
+        "localize",
+        "G1",
+        "--locale",
+        "en-US",
+        "--name",
+        "Premium",
+      ],
       provider,
     );
     expect(result.exitCode).toBe(0);
-    expect(client.post).toHaveBeenCalledWith(
-      "/v1/inAppPurchaseSubmissions",
-      expect.anything(),
+    expect(client.post).toHaveBeenCalledWith("/v1/subscriptionGroupVersions", {
+      data: {
+        type: "subscriptionGroupVersions",
+        relationships: {
+          subscriptionGroup: { data: { type: "subscriptionGroups", id: "G1" } },
+        },
+      },
+    });
+    expect(client.post).toHaveBeenLastCalledWith(
+      "/v2/subscriptionGroupLocalizations",
+      {
+        data: {
+          type: "subscriptionGroupLocalizations",
+          attributes: { locale: "en-US", name: "Premium" },
+          relationships: {
+            version: { data: { type: "subscriptionGroupVersions", id: "GV1" } },
+          },
+        },
+      },
+    );
+  });
+
+  it("should start a new version of an approved subscription", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/subscriptions/SUB1/versions": list(
+          versioned("subscriptions", "SUB1", ["APPROVED"]).versions,
+        ),
+        "/v1/subscriptionVersions/SUB1-V1/localizations": list([
+          localization("OLD", "en-US", "Monthly", "Live"),
+        ]),
+        "/v1/subscriptionVersions/SUB1-V2/localizations": list([]),
+      },
+      {
+        "POST /v1/subscriptionVersions": {
+          data: { type: "subscriptionVersions", id: "SUB1-V2" },
+        },
+      },
+    );
+    const args = [
+      "subscriptions",
+      "localize",
+      "SUB1",
+      "--locale",
+      "en-US",
+      "--name",
+      "Pro",
+    ];
+    await run([...args, "--dry-run"], provider);
+    expect(client.post).not.toHaveBeenCalled();
+    await run(args, provider);
+    expect(vi.mocked(client.post).mock.calls).toEqual([
+      [
+        "/v1/subscriptionVersions",
+        {
+          data: {
+            type: "subscriptionVersions",
+            relationships: {
+              subscription: { data: { type: "subscriptions", id: "SUB1" } },
+            },
+          },
+        },
+      ],
+      [
+        "/v2/subscriptionLocalizations",
+        {
+          data: {
+            type: "subscriptionLocalizations",
+            attributes: { locale: "en-US", name: "Pro", description: "Live" },
+            relationships: {
+              version: {
+                data: { type: "subscriptionVersions", id: "SUB1-V2" },
+              },
+            },
+          },
+        },
+      ],
+    ]);
+  });
+
+  it("should not start a version when nothing changes", async () => {
+    const { client, provider } = mock(
+      routes(["APPROVED"], {
+        "IAP1-V1": [localization("OLD", "en-US", "Coins")],
+      }),
+    );
+    const result = await run(localize("en-US", "Coins"), provider);
+    expect(result.exitCode).toBe(0);
+    expect(result.json()).toMatchObject({ newVersion: false, changes: {} });
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a version that is in a review submission", async () => {
+    for (const [state, message] of [
+      ["READY_FOR_REVIEW", "Remove it from the review submission"],
+      ["IN_REVIEW", "Wait until App Review finishes"],
+    ] as const) {
+      await expectRefusal(
+        localize("en-US", "Gems"),
+        routes([state], { "IAP1-V1": [] }),
+        message,
+      );
+    }
+  });
+
+  it("should name the version it created when the text is not saved", async () => {
+    const { provider } = mock(
+      routes(["APPROVED"], { "IAP1-V1": [], "IAP1-V2": [] }),
+      {
+        ...NEW_VERSION,
+        "POST /v2/inAppPurchaseLocalizations": new AscApiError(409, {
+          errors: [{ code: "ENTITY_ERROR", detail: "Too long." }],
+        }),
+      },
+    );
+    const result = await run(localize("en-US", "Gems"), provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Too long.");
+    expect(result.stderr).toContain(
+      "Version 2 (IAP1-V2) of in-app purchase IAP1 was created, but its en-US text was not saved",
+    );
+  });
+});
+
+describe("iap submit", () => {
+  const submit = ["iap", "submit", "IAP1", "--app", "123"];
+  const routes = (
+    purchase: ReturnType<typeof versioned>,
+    extra: Record<string, Route> = drafts(),
+  ) => ({
+    "/v1/apps/123/inAppPurchasesV2": listOf(APPROVED_IAP, purchase),
+    ...extra,
+  });
+
+  it("should submit the new version in a review submission of its own", async () => {
+    // The product is approved and has new text in version 2.
+    const { client, provider } = mock(
+      routes(iap("IAP1", ["APPROVED", "PREPARE_FOR_SUBMISSION"], "APPROVED")),
+      CREATED,
+    );
+    const plan = {
+      action: "submit",
+      appId: "123",
+      inAppPurchase: { id: "IAP1", state: "APPROVED" },
+      versions: [
+        {
+          type: "inAppPurchaseVersions",
+          id: "IAP1-V2",
+          version: 2,
+          state: "PREPARE_FOR_SUBMISSION",
+        },
+      ],
+      platform: "IOS",
+      draftItems: [],
+    };
+    const dry = await run([...submit, "--dry-run"], provider);
+    expect(dry.exitCode).toBe(0);
+    expect(dry.json()).toMatchObject({
+      dryRun: true,
+      ...plan,
+      reviewSubmissionId: null,
+    });
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.patch).not.toHaveBeenCalled();
+
+    vi.mocked(console.log).mockClear();
+    const result = await run(submit, provider);
+    expect(result.exitCode).toBe(0);
+    expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissions", {
+      data: {
+        type: "reviewSubmissions",
+        attributes: { platform: "IOS" },
+        relationships: { app: { data: { type: "apps", id: "123" } } },
+      },
+    });
+    expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissionItems", {
+      data: {
+        type: "reviewSubmissionItems",
+        relationships: {
+          reviewSubmission: { data: { type: "reviewSubmissions", id: "RS1" } },
+          inAppPurchaseVersion: {
+            data: { type: "inAppPurchaseVersions", id: "IAP1-V2" },
+          },
+        },
+      },
+    });
+    expect(client.patch).toHaveBeenCalledWith("/v1/reviewSubmissions/RS1", {
+      data: {
+        type: "reviewSubmissions",
+        id: "RS1",
+        attributes: { submitted: true },
+      },
+    });
+    expect(result.json()).toMatchObject({
+      dryRun: false,
+      ...plan,
+      reviewSubmissionId: "RS1",
+      state: "WAITING_FOR_REVIEW",
+    });
+  });
+
+  it("should require --app", async () => {
+    const { client, provider } = mock({});
+    const result = await run(["iap", "submit", "IAP1"], provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Give the app with --app");
+    expect(client.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      iap("IAP1", ["PREPARE_FOR_SUBMISSION"], "MISSING_METADATA"),
+      "is MISSING_METADATA",
+    ],
+    [iap("IAP1", []), "has no new version to submit. Set its text"],
+    [
+      iap("IAP1", ["REPLACED_WITH_NEW_VERSION", "APPROVED"], "APPROVED"),
+      "has no new version to submit: version 2 is APPROVED",
+    ],
+    [
+      iap("IAP1", ["REJECTED"], "REJECTED"),
+      "version 1, which is REJECTED. Edit and resubmit it in App Store Connect.",
+    ],
+    [
+      iap("IAP1", ["WAITING_FOR_REVIEW"], "WAITING_FOR_REVIEW"),
+      "version 1, which is WAITING_FOR_REVIEW. Wait until App Review finishes.",
+    ],
+    [
+      iap("IAP1", ["READY_FOR_REVIEW"]),
+      "already in another review submission being prepared, not the one for IOS",
+    ],
+    [iap("OTHER", ["PREPARE_FOR_SUBMISSION"]), "does not belong to app 123"],
+  ])("should refuse %j", async (purchase, message) => {
+    await expectRefusal(submit, routes(purchase), message);
+  });
+
+  it("should refuse the app's first purchase of its type on its own", async () => {
+    // An approved consumable does not count for a non-consumable.
+    await expectRefusal(
+      submit,
+      routes(
+        iap(
+          "IAP1",
+          ["PREPARE_FOR_SUBMISSION"],
+          "READY_TO_SUBMIT",
+          "NON_CONSUMABLE",
+        ),
+      ),
+      "This is the app's first NON_CONSUMABLE in-app purchase, which Apple reviews only with a new app version. Add it to the draft with --draft-only and the version's --platform",
+    );
+  });
+
+  it("should count a purchase whose own state no longer says it was approved", async () => {
+    const { provider } = mock({
+      "/v1/apps/123/inAppPurchasesV2": listOf(
+        iap("IAP1", ["APPROVED", "PREPARE_FOR_SUBMISSION"]),
+      ),
+      ...drafts(),
+    });
+    const result = await run([...submit, "--dry-run"], provider);
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("should refuse a draft holding other items, which would go for review too", async () => {
+    await expectRefusal(
+      submit,
+      routes(
+        iap("IAP1", ["PREPARE_FOR_SUBMISSION"]),
+        drafts({ id: "RS1", platform: "IOS", items: [["appEvent", "E1"]] }),
+      ),
+      "appEvent E1. Submit or remove them in App Store Connect first, or pass --with-draft-items",
+    );
+  });
+
+  it("should add to the draft with --draft-only and submit nothing", async () => {
+    const { client, provider } = mock({
+      // The app's first purchase, which may wait in the draft for an app version.
+      "/v1/apps/123/inAppPurchasesV2": listOf(
+        iap("IAP1", ["PREPARE_FOR_SUBMISSION"]),
+      ),
+      ...drafts({ id: "RS1", items: [["inAppPurchaseVersion", "IAP9-V1"]] }),
+    });
+    const result = await run([...submit, "--draft-only"], provider);
+    expect(result.exitCode).toBe(0);
+    expect(itemsAdded(client)).toEqual([
+      ["RS1", "inAppPurchaseVersion IAP1-V1"],
+    ]);
+    expect(client.patch).not.toHaveBeenCalled();
+    expect(result.json()).toMatchObject({
+      dryRun: false,
+      action: "add-to-draft",
+      draftItems: [{ relationship: "inAppPurchaseVersion", id: "IAP9-V1" }],
+      reviewSubmissionId: "RS1",
+    });
+  });
+
+  it("should refuse a draft holding another first product without an app version", async () => {
+    const others = {
+      "/v1/apps/123/inAppPurchasesV2": listOf(
+        APPROVED_IAP,
+        iap("IAP1", ["PREPARE_FOR_SUBMISSION"]),
+        iap("IAP2", ["READY_FOR_REVIEW"], "READY_TO_SUBMIT", "NON_CONSUMABLE"),
+      ),
+      "/v1/apps/123/subscriptionGroups": listOf(
+        versioned("subscriptionGroups", "G1", ["READY_FOR_REVIEW"]),
+      ),
+      "/v1/subscriptionGroups/G1/subscriptions": listOf(
+        versioned("subscriptions", "SUB1", ["READY_FOR_REVIEW"]),
+      ),
+    };
+    for (const [item, message] of [
+      [["inAppPurchaseVersion", "IAP2-V1"], "NON_CONSUMABLE in-app purchase"],
+      [["subscriptionVersion", "SUB1-V1"], "subscription"],
+    ] as [[string, string], string][]) {
+      await expectRefusal(
+        [...submit, "--with-draft-items"],
+        {
+          ...others,
+          ...drafts({ id: "RS1", platform: "IOS", items: [item] }),
+        },
+        `Review submission RS1 holds the app's first ${message}, which Apple reviews only with a new app version. Add this to the draft`,
+      );
+    }
+  });
+
+  it("should submit a first purchase with the app version in the draft", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/apps/123/inAppPurchasesV2": listOf(
+          iap("IAP1", ["DEVELOPER_REJECTED"]),
+        ),
+        ...drafts({
+          id: "RS1",
+          platform: "IOS",
+          items: [["appStoreVersion", "V1"]],
+        }),
+      },
+      CREATED,
+    );
+    const result = await run([...submit, "--with-draft-items"], provider);
+    expect(result.exitCode).toBe(0);
+    expect(itemsAdded(client)).toEqual([
+      ["RS1", "inAppPurchaseVersion IAP1-V1"],
+    ]);
+    expect(client.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("should only submit a draft that already holds the version", async () => {
+    const { client, provider } = mock(
+      routes(
+        iap("IAP1", ["READY_FOR_REVIEW"]),
+        drafts({ id: "RS1", items: [["inAppPurchaseVersion", "IAP1-V1"]] }),
+      ),
+      CREATED,
+    );
+    const result = await run(submit, provider);
+    expect(result.exitCode).toBe(0);
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.patch).toHaveBeenCalledTimes(1);
+    // The draft, as the website makes them, has no platform.
+    expect(result.json().platform).toBeNull();
+  });
+
+  it("should say what the draft holds when a request fails partway", async () => {
+    const refused = new AscApiError(409, {
+      errors: [{ code: "STATE_ERROR", detail: "Not now." }],
+    });
+    for (const [writes, message] of [
+      [
+        { ...CREATED, "POST /v1/reviewSubmissionItems": refused },
+        "Review submission RS1 may not hold all of this yet.",
+      ],
+      [
+        { ...CREATED, "PATCH /v1/reviewSubmissions/RS1": refused },
+        "Review submission RS1 holds this, but Apple did not confirm that it was submitted. Run the same command again to finish",
+      ],
+    ] as const) {
+      const { provider } = mock(
+        routes(iap("IAP1", ["PREPARE_FOR_SUBMISSION"])),
+        writes,
+      );
+      const result = await run(submit, provider);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("Not now.");
+      expect(result.stderr).toContain(message);
+    }
+    const { provider } = mock(routes(iap("IAP1", ["PREPARE_FOR_SUBMISSION"])), {
+      "POST /v1/reviewSubmissions": refused,
+    });
+    const result = await run(submit, provider);
+    expect(result.stderr).toContain("Not now.");
+    expect(result.stderr).not.toContain("Review submission");
+  });
+});
+
+describe("subscriptions submit", () => {
+  const submit = ["subscriptions", "submit", "SUB1", "--app", "123"];
+  const subscription = (
+    id: string,
+    states: string[],
+    state = "READY_TO_SUBMIT",
+  ) => versioned("subscriptions", id, states, { name: "Pro", state });
+  const group = (id: string, states: string[]) =>
+    versioned("subscriptionGroups", id, states, { referenceName: "Premium" });
+  const APPROVED_SUB = subscription("SUB0", ["APPROVED"], "APPROVED");
+  const NEW_SUB = subscription("SUB1", ["PREPARE_FOR_SUBMISSION"]);
+
+  it.each([
+    ["its own version", ["APPROVED", "PREPARE_FOR_SUBMISSION"], [NEW_SUB]],
+    ["a subscription", ["PREPARE_FOR_SUBMISSION"], [APPROVED_SUB, NEW_SUB]],
+  ])(
+    "should submit only the subscription when %s shows that its group was approved",
+    async (_, versions, subscriptions) => {
+      const { client, provider } = mock(
+        {
+          "/v1/apps/123/subscriptionGroups": listOf(
+            group("G1", versions),
+            group("G2", ["APPROVED"]),
+          ),
+          "/v1/subscriptionGroups/G1/subscriptions": listOf(...subscriptions),
+          "/v1/subscriptionGroups/G2/subscriptions": listOf(APPROVED_SUB),
+          ...drafts(),
+        },
+        CREATED,
+      );
+      const result = await run([...submit, "--platform", "MAC_OS"], provider);
+      expect(result.exitCode).toBe(0);
+      expect(client.post).toHaveBeenCalledWith(
+        "/v1/reviewSubmissions",
+        expect.objectContaining({
+          data: expect.objectContaining({ attributes: { platform: "MAC_OS" } }),
+        }),
+      );
+      expect(itemsAdded(client)).toEqual([
+        ["RS1", "subscriptionVersion SUB1-V1"],
+      ]);
+      expect(client.patch).toHaveBeenCalledTimes(1);
+      expect(result.json()).toMatchObject({
+        dryRun: false,
+        subscription: { id: "SUB1", referenceName: "Pro" },
+        state: "WAITING_FOR_REVIEW",
+      });
+    },
+  );
+
+  it("should send a group that was never approved with it", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/apps/123/subscriptionGroups": listOf(
+          group("G1", ["PREPARE_FOR_SUBMISSION"]),
+          group("G2", ["APPROVED"]),
+        ),
+        "/v1/subscriptionGroups/G1/subscriptions": listOf(NEW_SUB),
+        "/v1/subscriptionGroups/G2/subscriptions": listOf(APPROVED_SUB),
+        ...drafts(),
+      },
+      CREATED,
+    );
+    const result = await run(submit, provider);
+    expect(result.exitCode).toBe(0);
+    expect(itemsAdded(client)).toEqual([
+      ["RS1", "subscriptionGroupVersion G1-V1"],
+      ["RS1", "subscriptionVersion SUB1-V1"],
+    ]);
+  });
+
+  it("should only submit a draft that already holds the group and the subscription", async () => {
+    const { client, provider } = mock(
+      {
+        "/v1/apps/123/subscriptionGroups": listOf(
+          group("G1", ["READY_FOR_REVIEW"]),
+          group("G2", ["APPROVED"]),
+        ),
+        "/v1/subscriptionGroups/G1/subscriptions": listOf(
+          subscription("SUB1", ["READY_FOR_REVIEW"]),
+        ),
+        "/v1/subscriptionGroups/G2/subscriptions": listOf(APPROVED_SUB),
+        ...drafts({
+          id: "RS1",
+          platform: "IOS",
+          items: [
+            ["subscriptionGroupVersion", "G1-V1"],
+            ["subscriptionVersion", "SUB1-V1"],
+          ],
+        }),
+      },
+      CREATED,
+    );
+    const result = await run(submit, provider);
+    expect(result.exitCode).toBe(0);
+    expect(client.post).not.toHaveBeenCalled();
+    expect(client.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("should refuse the app's first subscription on its own but add it to the draft", async () => {
+    const routes = {
+      "/v1/apps/123/subscriptionGroups": listOf(
+        group("G1", ["READY_FOR_REVIEW"]),
+      ),
+      "/v1/subscriptionGroups/G1/subscriptions": listOf(NEW_SUB),
+      // The group is there already, from adding another of its subscriptions.
+      ...drafts({
+        id: "RS1",
+        platform: "IOS",
+        items: [["subscriptionGroupVersion", "G1-V1"]],
+      }),
+    };
+    await expectRefusal(submit, routes, "This is the app's first subscription");
+    const { client, provider } = mock(routes);
+    const result = await run([...submit, "--draft-only"], provider);
+    expect(result.exitCode).toBe(0);
+    expect(itemsAdded(client)).toEqual([
+      ["RS1", "subscriptionVersion SUB1-V1"],
+    ]);
+    expect(client.patch).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a draft holding the app's first purchase of a type", async () => {
+    await expectRefusal(
+      [...submit, "--with-draft-items"],
+      {
+        "/v1/apps/123/subscriptionGroups": listOf(group("G1", ["APPROVED"])),
+        "/v1/subscriptionGroups/G1/subscriptions": listOf(
+          APPROVED_SUB,
+          NEW_SUB,
+        ),
+        "/v1/apps/123/inAppPurchasesV2": listOf(
+          iap("IAP1", ["READY_FOR_REVIEW"]),
+        ),
+        ...drafts({
+          id: "RS1",
+          platform: "IOS",
+          items: [["inAppPurchaseVersion", "IAP1-V1"]],
+        }),
+      },
+      "Review submission RS1 holds the app's first CONSUMABLE in-app purchase",
+    );
+  });
+
+  it("should refuse a new group without a name, and another app's subscription", async () => {
+    await expectRefusal(
+      submit,
+      {
+        "/v1/apps/123/subscriptionGroups": listOf(group("G1", [])),
+        "/v1/subscriptionGroups/G1/subscriptions": listOf(NEW_SUB),
+      },
+      "Subscription group Premium has no new version to submit. Set its text with subscriptions group localize",
+    );
+    await expectRefusal(
+      submit,
+      { "/v1/apps/123/subscriptionGroups": listOf() },
+      "Subscription SUB1 does not belong to app 123",
     );
   });
 });

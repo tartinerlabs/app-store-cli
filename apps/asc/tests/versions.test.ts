@@ -380,6 +380,10 @@ describe("versions create", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("was created (V9)");
     expect(result.stderr).toContain("copied only for en-US");
+    // metadata set refuses a locale the version does not have.
+    expect(result.stderr).toContain(
+      "Add the missing locales with metadata push",
+    );
   });
 });
 

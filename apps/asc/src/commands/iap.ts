@@ -18,14 +18,22 @@ import {
   idSchema,
   limitSchema,
   localeSchema,
+  PLATFORMS,
 } from "../schemas/common.ts";
 import {
   AscApiError,
   InvalidInputError,
+  NotEditableError,
   NotFoundError,
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
+import {
+  addToReview,
+  type ReviewItem,
+  reviewDraft,
+  submitForReview,
+} from "./custom-pages.ts";
 import {
   allPages,
   dateSchema,
@@ -110,7 +118,7 @@ const SUBSCRIPTION_KEYS = [
   "reviewNote",
 ] as const;
 
-const LOCALIZATION_KEYS = ["locale", "name", "description", "state"] as const;
+const LOCALIZATION_KEYS = ["locale", "name", "description"] as const;
 
 /** In-app purchase offer code settings and counts; never the codes. */
 const IAP_OFFER_CODE_KEYS = [
@@ -243,6 +251,130 @@ async function readPlanAvailabilities(client: AscClient, base: string) {
   return result;
 }
 
+/**
+ * What differs between in-app purchases, subscriptions and subscription
+ * groups. Each has versions holding its display names and descriptions,
+ * which go through App Review; the prices, availability, review note and
+ * review screenshot stay on the product.
+ */
+interface VersionKind {
+  /** What messages call one, such as "In-app purchase". */
+  label: string;
+  path: string;
+  type: string;
+  /** The version's relationship to it. */
+  parent: string;
+  versionType: string;
+  /** The review submission item's relationship to the version. */
+  reviewItem: ReviewItem["relationship"];
+  localizationType: string;
+  /** The text of a localization. */
+  fields: readonly string[];
+  /** The command that changes its text. */
+  localize: string;
+}
+
+const IAP_KIND: VersionKind = {
+  label: "In-app purchase",
+  path: "/v2/inAppPurchases",
+  type: "inAppPurchases",
+  parent: "inAppPurchase",
+  versionType: "inAppPurchaseVersions",
+  reviewItem: "inAppPurchaseVersion",
+  localizationType: "inAppPurchaseLocalizations",
+  fields: ["name", "description"],
+  localize: "iap localize",
+};
+
+const SUBSCRIPTION_KIND: VersionKind = {
+  label: "Subscription",
+  path: "/v1/subscriptions",
+  type: "subscriptions",
+  parent: "subscription",
+  versionType: "subscriptionVersions",
+  reviewItem: "subscriptionVersion",
+  localizationType: "subscriptionLocalizations",
+  fields: ["name", "description"],
+  localize: "subscriptions localize",
+};
+
+const GROUP_KIND: VersionKind = {
+  label: "Subscription group",
+  path: "/v1/subscriptionGroups",
+  type: "subscriptionGroups",
+  parent: "subscriptionGroup",
+  versionType: "subscriptionGroupVersions",
+  reviewItem: "subscriptionGroupVersion",
+  localizationType: "subscriptionGroupLocalizations",
+  fields: ["name", "customAppName"],
+  localize: "subscriptions group localize",
+};
+
+/** States of a version that App Review approved; a change of text needs a new version after them. */
+const RELEASED_STATES = new Set(["APPROVED", "REPLACED_WITH_NEW_VERSION"]);
+
+/** What to do about a version that is waiting for or in review, or ACCEPTED while another item of its submission was rejected. */
+const WAIT_FOR_REVIEW =
+  "Wait until App Review finishes. If it rejected something else in the same submission, resubmit or remove that in App Store Connect.";
+
+function shapeVersion(resource: AscResource<Attributes>) {
+  return { id: resource.id, ...pick(resource, ["version", "state"]) };
+}
+
+type ProductVersion = ReturnType<typeof shapeVersion>;
+
+const newestFirst = (a: ProductVersion, b: ProductVersion) =>
+  Number(b.version ?? 0) - Number(a.version ?? 0);
+
+/** The versions a list of products or groups included for one of them, newest first. */
+function includedVersions(
+  document: AscDocument<Attributes>,
+  resource: AscResource<Attributes>,
+): ProductVersion[] {
+  const ids = new Set(relatedIds(resource, "versions"));
+  return (document.included ?? [])
+    .filter((item) => ids.has(item.id))
+    .map(shapeVersion)
+    .sort(newestFirst);
+}
+
+/** A product's or group's versions, newest first. */
+async function listVersions(
+  client: AscClient,
+  kind: VersionKind,
+  id: string,
+): Promise<ProductVersion[]> {
+  const { data } = await readList(client, `${kind.path}/${id}/versions`);
+  return data.map(shapeVersion).sort(newestFirst);
+}
+
+async function listLocalizations(
+  client: AscClient,
+  kind: VersionKind,
+  versionId: string,
+) {
+  const { data } = await readList(
+    client,
+    `/v1/${kind.versionType}/${versionId}/localizations`,
+  );
+  return data;
+}
+
+/** A product's versions and states, and the newest version's text. */
+async function readText(client: AscClient, kind: VersionKind, id: string) {
+  const versions = await listVersions(client, kind, id);
+  const localizations = versions[0]
+    ? await listLocalizations(client, kind, versions[0].id)
+    : [];
+  return {
+    versions,
+    localizations: localizations.map((item) => ({
+      id: item.id,
+      ...pick(item, LOCALIZATION_KEYS),
+    })),
+  };
+}
+
 export const iapListInput = z.object({
   appId: appIdSchema,
   type: commaList(z.enum(IAP_TYPES)),
@@ -274,9 +406,9 @@ export async function listIaps(
 export const iapInput = z.object({ iapId: idSchema("iap") });
 
 /**
- * One in-app purchase with its localizations, availability, the prices in
- * effect today in each territory, the base territory, and its offer codes
- * with their counts.
+ * One in-app purchase with its versions, the newest version's
+ * localizations, availability, the prices in effect today in each
+ * territory, the base territory, and its offer codes with their counts.
  */
 export async function getIap(
   client: AscClient,
@@ -284,10 +416,7 @@ export async function getIap(
 ) {
   const base = `/v2/inAppPurchases/${input.iapId}`;
   const { data } = await client.get<{ data: AscResource<Attributes> }>(base);
-  const localizations = await readList(
-    client,
-    `${base}/inAppPurchaseLocalizations`,
-  );
+  const text = await readText(client, IAP_KIND, input.iapId);
   const availability = await readAvailability(
     client,
     `${base}/inAppPurchaseAvailability`,
@@ -299,10 +428,7 @@ export async function getIap(
   );
   return {
     inAppPurchase: shapeIap(data),
-    localizations: localizations.data.map((item) => ({
-      id: item.id,
-      ...pick(item, LOCALIZATION_KEYS),
-    })),
+    ...text,
     availability,
     ...prices,
     offerCodes: (offerCodes?.data ?? []).map((item) => ({
@@ -419,10 +545,10 @@ export const subscriptionInput = z.object({
 });
 
 /**
- * One subscription with its localizations, availability, the price in effect
- * today and any scheduled change in each territory, introductory offers in
- * effect or scheduled, promotional offers, offer codes with their counts and
- * win-back offers that have not ended.
+ * One subscription with its versions, the newest version's localizations,
+ * availability, the price in effect today and any scheduled change in each
+ * territory, introductory offers in effect or scheduled, promotional offers,
+ * offer codes with their counts and win-back offers that have not ended.
  */
 export async function getSubscription(
   client: AscClient,
@@ -431,10 +557,7 @@ export async function getSubscription(
   const base = `/v1/subscriptions/${input.subscriptionId}`;
   const on = today();
   const { data } = await client.get<{ data: AscResource<Attributes> }>(base);
-  const localizations = await readList(
-    client,
-    `${base}/subscriptionLocalizations`,
-  );
+  const text = await readText(client, SUBSCRIPTION_KIND, input.subscriptionId);
   const availability = await readPlanAvailabilities(client, base);
   const prices = await readSubscriptionPrices(client, input.subscriptionId, on);
   const introductory = await readList(client, `${base}/introductoryOffers`, {
@@ -447,10 +570,7 @@ export async function getSubscription(
   );
   return {
     subscription: shapeSubscription(data),
-    localizations: localizations.data.map((item) => ({
-      id: item.id,
-      ...pick(item, LOCALIZATION_KEYS),
-    })),
+    ...text,
     availability,
     ...prices,
     introductoryOffers: sortByTerritory(
@@ -730,59 +850,145 @@ export async function setIap(
 }
 
 interface LocalizeTarget {
-  listPath: string;
-  type: string;
-  parent: { relationship: string; type: string; id: string };
+  kind: VersionKind;
+  id: string;
   locale: string;
   values: Record<string, string | undefined>;
   dryRun: boolean;
 }
 
-/** Creates the locale's localization, or changes the one that exists. */
+/**
+ * Version states that accept changes of text.
+ *
+ * Assumption: Apple's guides call only PREPARE_FOR_SUBMISSION open for
+ * editing, but App Store Connect edits a rejected or withdrawn version too,
+ * and Apple refuses a new version while one of those exists.
+ */
+const EDITABLE_STATES = new Set([
+  "PREPARE_FOR_SUBMISSION",
+  "DEVELOPER_REJECTED",
+  "REJECTED",
+]);
+
+/**
+ * Creates the locale's localization, or changes the one that exists, in the
+ * newest version, or in a new one when the newest is approved.
+ *
+ * Unverified: Apple says a new version captures the current text. What it
+ * did not copy is taken from the approved version for this locale, and
+ * reported as `notCopied` for the others until they are set, so neither is
+ * lost unseen, even when an earlier run stopped after creating the version.
+ */
 async function localize(client: AscClient, target: LocalizeTarget) {
-  const list = await readList(client, target.listPath);
-  const existing = list.data.find(
-    (item) => item.attributes?.locale === target.locale,
+  const { kind, id, locale } = target;
+  const versions = await listVersions(client, kind, id);
+  const [latest] = versions;
+  const newVersion = !latest || RELEASED_STATES.has(String(latest.state));
+  if (!newVersion && !EDITABLE_STATES.has(String(latest.state))) {
+    throw new NotEditableError(
+      `${kind.label} ${id} has version ${latest.version}, which is ${latest.state}, so its text cannot change. ${
+        latest.state === "READY_FOR_REVIEW"
+          ? "Remove it from the review submission being prepared in App Store Connect first."
+          : WAIT_FOR_REVIEW
+      }`,
+    );
+  }
+  const approved = versions.find(({ state }) =>
+    RELEASED_STATES.has(String(state)),
   );
+  const live = approved
+    ? await listLocalizations(client, kind, approved.id)
+    : [];
+  const before = newVersion
+    ? live
+    : await listLocalizations(client, kind, latest.id);
+  const inLocale = (items: typeof live) =>
+    items.find((item) => item.attributes?.locale === locale);
+  const notCopied = (items: typeof live) => {
+    const missing = live
+      .map((item) => String(item.attributes?.locale))
+      .filter(
+        (item) =>
+          item !== locale &&
+          !items.some(({ attributes }) => attributes?.locale === item),
+      );
+    return missing.length > 0 ? { notCopied: missing } : {};
+  };
+  const existing = inLocale(before);
   const values = Object.fromEntries(
     Object.entries(target.values).filter(([, value]) => value !== undefined),
   );
-  const changed = existing
-    ? changes(existing.attributes ?? {}, values)
-    : values;
+  // A new localization keeps the approved text of a field that was not given.
+  const text = {
+    ...Object.fromEntries(
+      kind.fields.flatMap((field) => {
+        const value = inLocale(live)?.attributes?.[field];
+        return value ? [[field, value]] : [];
+      }),
+    ),
+    ...values,
+  };
+  const changed = existing ? changes(existing.attributes ?? {}, values) : text;
+  const anyChange = Object.keys(changed).length > 0;
   const plan = {
-    locale: target.locale,
+    locale,
     action: existing ? "update" : "create",
+    version: latest ?? null,
+    newVersion: newVersion && anyChange,
     current: existing
       ? { id: existing.id, ...(existing.attributes ?? {}) }
       : null,
     changes: changed,
+    ...notCopied(before),
   };
-  if (target.dryRun || Object.keys(changed).length === 0) {
-    return { dryRun: target.dryRun, ...plan };
-  }
-  if (existing) {
-    await client.patch(`/v1/${target.type}/${existing.id}`, {
-      data: { type: target.type, id: existing.id, attributes: changed },
+  if (target.dryRun || !anyChange) return { dryRun: target.dryRun, ...plan };
+
+  /** Changes the localization `current` of a version, or adds one to it. */
+  const save = async (versionId: string, current: typeof existing) => {
+    const type = kind.localizationType;
+    if (current) {
+      await client.patch(`/v2/${type}/${current.id}`, {
+        data: { type, id: current.id, attributes: changed },
+      });
+      return current.id;
+    }
+    const { data } = await client.post<{ data: AscResource }>(`/v2/${type}`, {
+      data: {
+        type,
+        attributes: { locale, ...text },
+        relationships: { version: relationship(kind.versionType, versionId) },
+      },
     });
-    return { dryRun: false, ...plan, id: existing.id };
+    return data.id;
+  };
+  if (!newVersion) {
+    return { dryRun: false, ...plan, id: await save(latest.id, existing) };
   }
-  const { data } = await client.post<{ data: AscResource }>(
-    `/v1/${target.type}`,
+  const { data } = await client.post<{ data: AscResource<Attributes> }>(
+    `/v1/${kind.versionType}`,
     {
       data: {
-        type: target.type,
-        attributes: { locale: target.locale, ...changed },
-        relationships: {
-          [target.parent.relationship]: relationship(
-            target.parent.type,
-            target.parent.id,
-          ),
-        },
+        type: kind.versionType,
+        relationships: { [kind.parent]: relationship(kind.type, id) },
       },
     },
   );
-  return { dryRun: false, ...plan, id: data.id };
+  const version = shapeVersion(data);
+  try {
+    const copied = await listLocalizations(client, kind, version.id);
+    return {
+      dryRun: false,
+      ...plan,
+      ...notCopied(copied),
+      createdVersion: version,
+      id: await save(version.id, inLocale(copied)),
+    };
+  } catch (error) {
+    throw new UploadIncompleteError(
+      `Version ${version.version} (${version.id}) of ${kind.label.toLowerCase()} ${id} was created, but its ${locale} text was not saved; run the command again to finish.`,
+      { cause: error },
+    );
+  }
 }
 
 const nameSchema = z
@@ -811,13 +1017,8 @@ export async function localizeIap(
   return {
     iapId: input.iapId,
     ...(await localize(client, {
-      listPath: `/v2/inAppPurchases/${input.iapId}/inAppPurchaseLocalizations`,
-      type: "inAppPurchaseLocalizations",
-      parent: {
-        relationship: "inAppPurchaseV2",
-        type: "inAppPurchases",
-        id: input.iapId,
-      },
+      kind: IAP_KIND,
+      id: input.iapId,
       locale: input.locale,
       values: { name: input.name, description: input.description },
       dryRun: input.dryRun,
@@ -1146,22 +1347,16 @@ export async function uploadIapReviewScreenshot(
   };
 }
 
-/** States from which a product may be sent to App Review. */
-const SUBMITTABLE = new Set([
-  "READY_TO_SUBMIT",
-  "DEVELOPER_ACTION_NEEDED",
-  "REJECTED",
+/** Version states Apple accepts in a review submission; READY_FOR_REVIEW is one already in a draft. */
+const SUBMITTABLE_STATES = new Set([
+  "PREPARE_FOR_SUBMISSION",
+  "DEVELOPER_REJECTED",
+  "READY_FOR_REVIEW",
 ]);
 
-export const submitIapInput = z.object({
-  iapId: idSchema("iap"),
-  app: appIdSchema.optional(),
-  dryRun: z.boolean().default(false),
-});
-
 /**
- * States of a purchase that Apple has approved at some point. Taken from
- * the state names; that a REMOVED_FROM_SALE purchase was always approved
+ * States of a product that Apple has approved at some point. Taken from
+ * the state names; that a REMOVED_FROM_SALE product was always approved
  * first is unverified.
  */
 const APPROVED_BEFORE = new Set([
@@ -1170,94 +1365,262 @@ const APPROVED_BEFORE = new Set([
   "REMOVED_FROM_SALE",
 ]);
 
+function wasApproved(
+  document: AscDocument<Attributes>,
+  resource: AscResource<Attributes>,
+): boolean {
+  return (
+    APPROVED_BEFORE.has(String(resource.attributes?.state)) ||
+    includedVersions(document, resource).some(({ state }) =>
+      RELEASED_STATES.has(String(state)),
+    )
+  );
+}
+
+/** Asks for each listed product's or group's versions. */
+const WITH_VERSIONS = { include: ["versions"], "limit[versions]": 50 };
+
+/** A version to submit, with the product or group it belongs to. */
+interface SubmitPart {
+  kind: VersionKind;
+  name: string;
+  version: ProductVersion;
+}
+
+/** The product's or group's newest version, when it can go to review. */
+function partToSubmit(
+  kind: VersionKind,
+  document: AscDocument<Attributes>,
+  resource: AscResource<Attributes>,
+): SubmitPart {
+  const { name, referenceName, state } = resource.attributes ?? {};
+  const called = `${kind.label} ${String(name ?? referenceName ?? resource.id)}`;
+  if (state === "MISSING_METADATA") {
+    throw new InvalidInputError(
+      `${called} is MISSING_METADATA: it still needs a localization (a subscription's group needs one too), price, availability or review screenshot.`,
+    );
+  }
+  const [version] = includedVersions(document, resource);
+  if (!version || RELEASED_STATES.has(String(version.state))) {
+    throw new InvalidInputError(
+      `${called} has no new version to submit${version ? `: version ${version.version} is ${version.state}` : ""}. Set its text with ${kind.localize}, which starts one.`,
+    );
+  }
+  if (!SUBMITTABLE_STATES.has(String(version.state))) {
+    throw new NotEditableError(
+      `${called} has version ${version.version}, which is ${version.state}. ${
+        version.state === "REJECTED"
+          ? "Edit and resubmit it in App Store Connect."
+          : WAIT_FOR_REVIEW
+      }`,
+    );
+  }
+  return { kind, name: called, version };
+}
+
+const submitInput = {
+  app: z
+    .string({ error: "Give the app with --app, an id from the apps command." })
+    .pipe(appIdSchema),
+  platform: z.enum(PLATFORMS).default("IOS"),
+  draftOnly: z.boolean().default(false),
+  withDraftItems: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
+};
+
+function listPurchases(client: AscClient, appId: string) {
+  return readList(client, `/v1/apps/${appId}/inAppPurchasesV2`, WITH_VERSIONS);
+}
+
+/** The versions of purchases that are the app's first of their type, by id, with what they are the first of. */
+function firstPurchases(purchases: AscDocument<Attributes>) {
+  const type = (item: AscResource<Attributes>) =>
+    String(item.attributes?.inAppPurchaseType);
+  const approved = new Set(
+    purchases.data.filter((item) => wasApproved(purchases, item)).map(type),
+  );
+  return new Map(
+    purchases.data
+      .filter((item) => !approved.has(type(item)))
+      .flatMap((item) =>
+        includedVersions(purchases, item).map(
+          ({ id }) => [id, `${type(item)} in-app purchase`] as const,
+        ),
+      ),
+  );
+}
+
+/** The app's subscription groups, each with its subscriptions. */
+async function listGroups(client: AscClient, appId: string) {
+  const document = await readList(
+    client,
+    `/v1/apps/${appId}/subscriptionGroups`,
+    WITH_VERSIONS,
+  );
+  const groups = [];
+  for (const group of document.data) {
+    const subscriptions = await readList(
+      client,
+      `/v1/subscriptionGroups/${group.id}/subscriptions`,
+      WITH_VERSIONS,
+    );
+    groups.push({
+      group,
+      subscriptions,
+      /** Whether one of its subscriptions was approved. */
+      approved: subscriptions.data.some((item) =>
+        wasApproved(subscriptions, item),
+      ),
+    });
+  }
+  return { document, groups };
+}
+
+/** As `firstPurchases`, for subscriptions: all of them until the app's first is approved. */
+function firstSubscriptions(
+  groups: Awaited<ReturnType<typeof listGroups>>["groups"],
+) {
+  return new Map(
+    groups.some(({ approved }) => approved)
+      ? []
+      : groups.flatMap(({ subscriptions }) =>
+          subscriptions.data.flatMap((item) =>
+            includedVersions(subscriptions, item).map(
+              ({ id }) => [id, "subscription"] as const,
+            ),
+          ),
+        ),
+  );
+}
+
 /**
- * Submits an in-app purchase for review. Apple takes an app's first
- * in-app purchase only on the App Store Connect website, added for review
- * with an app version, and answers this API with a 409. Apple's purchase
- * resource has no `app` relationship, so that case is checked only when
- * `--app` names the app: with none of its purchases or subscriptions ever
- * approved, the dry run says so and a real run refuses before posting.
+ * Sends versions of a product for review as items of the app's review
+ * submission being prepared, or of a new one; with `draftOnly`, leaves it
+ * unsubmitted. `first` is what `firstPurchases` or `firstSubscriptions`
+ * returned: Apple takes those only with a new app version, so without one,
+ * neither the product nor anything already in the draft may be among them.
+ * Apple's guides send that case to the website; other developers report that
+ * the API takes it when one submission holds both.
+ *
+ * Unverified: neither that nor a submission holding only products, which
+ * Apple documents, was tried on the real API.
+ */
+async function submitProduct(
+  client: AscClient,
+  input: z.output<z.ZodObject<typeof submitInput>>,
+  parts: SubmitPart[],
+  product: Record<string, unknown>,
+  first: Map<string, string>,
+) {
+  const draft = await reviewDraft(
+    client,
+    input.app,
+    input.platform,
+    parts.map(({ kind, version }) => ({
+      relationship: kind.reviewItem,
+      type: kind.versionType,
+      id: version.id,
+    })),
+    {
+      allowOthers: input.draftOnly || input.withDraftItems,
+      allowFlag: "--with-draft-items",
+    },
+  );
+  const elsewhere = parts.find(
+    ({ version }) =>
+      version.state === "READY_FOR_REVIEW" &&
+      draft.missing.some(({ id }) => id === version.id),
+  );
+  if (elsewhere) {
+    throw new InvalidInputError(
+      `${elsewhere.name} is already in another review submission being prepared, not the one for ${input.platform}. Give that one's --platform, or submit or remove it in App Store Connect.`,
+    );
+  }
+  const inDraft = (name: string) =>
+    draft.others.some(({ relationship }) => relationship === name);
+  if (!input.draftOnly && !inDraft("appStoreVersion")) {
+    const own = parts.map(({ version }) => first.get(version.id)).find(Boolean);
+    // The draft may hold products of the other kind, which were not read yet.
+    const others = new Map(first);
+    if (inDraft("inAppPurchaseVersion") && !("inAppPurchase" in product)) {
+      const purchases = await listPurchases(client, input.app);
+      for (const entry of firstPurchases(purchases)) others.set(...entry);
+    }
+    if (inDraft("subscriptionVersion") && !("subscription" in product)) {
+      const { groups } = await listGroups(client, input.app);
+      for (const entry of firstSubscriptions(groups)) others.set(...entry);
+    }
+    const held = draft.others.map(({ id }) => others.get(id)).find(Boolean);
+    if (own || held) {
+      throw new InvalidInputError(
+        `${own ? "This is" : `Review submission ${draft.id} holds`} the app's first ${own ?? held}, which Apple reviews only with a new app version. Add ${own ? "it" : "this"} to the draft with --draft-only and the version's --platform, then send it all with versions submit --with-draft-items.`,
+      );
+    }
+  }
+  const plan = {
+    action: input.draftOnly ? "add-to-draft" : "submit",
+    appId: input.app,
+    ...product,
+    versions: parts.map(({ kind, version }) => ({
+      type: kind.versionType,
+      ...version,
+    })),
+    // A draft made on the website may have no platform yet.
+    platform: draft.id ? draft.platform : input.platform,
+    draftItems: draft.others,
+  };
+  if (input.dryRun) {
+    return { dryRun: true, ...plan, reviewSubmissionId: draft.id ?? null };
+  }
+  try {
+    const sent = input.draftOnly
+      ? {
+          reviewSubmissionId: await addToReview(
+            client,
+            input.app,
+            input.platform,
+            draft,
+          ),
+        }
+      : await submitForReview(client, input.app, input.platform, draft);
+    return { dryRun: false, ...plan, ...sent };
+  } catch (error) {
+    if (!draft.id) throw error;
+    throw new UploadIncompleteError(
+      `Review submission ${draft.id} ${draft.missing.length > 0 ? "may not hold all of this yet" : "holds this, but Apple did not confirm that it was submitted"}. Run the same command again to finish, or finish it in App Store Connect.`,
+      { cause: error },
+    );
+  }
+}
+
+export const submitIapInput = z.object({
+  iapId: idSchema("iap"),
+  ...submitInput,
+});
+
+/**
+ * Submits an in-app purchase's new version for review, or with `draftOnly`
+ * adds it to the draft. Apple takes the first purchase of each type only
+ * with a new app version.
  */
 export async function submitIap(
   client: AscClient,
   input: z.output<typeof submitIapInput>,
 ) {
-  const { data } = await client.get<{ data: AscResource<Attributes> }>(
-    `/v2/inAppPurchases/${input.iapId}`,
-  );
-  const product = shapeIap(data);
-  requireSubmittable(product.state, `In-app purchase ${input.iapId}`);
-  let firstInAppPurchase: boolean | null = null;
-  if (input.app) {
-    const purchases = await readList(
-      client,
-      `/v1/apps/${input.app}/inAppPurchasesV2`,
-      { "fields[inAppPurchases]": "state" },
-    );
-    if (!purchases.data.some((item) => item.id === input.iapId)) {
-      throw new InvalidInputError(
-        `In-app purchase ${input.iapId} does not belong to app ${input.app}; give its own app with --app.`,
-      );
-    }
-    const approved = (items: AscResource<Attributes>[]) =>
-      items.some((item) => APPROVED_BEFORE.has(String(item.attributes?.state)));
-    firstInAppPurchase = !approved(purchases.data);
-    // inAppPurchasesV2 leaves out auto-renewable subscriptions, so an
-    // approved subscription also counts as a prior approval. Whether Apple
-    // counts it toward the first in-app purchase is unverified; when it
-    // does not, Apple's 409 says so.
-    if (firstInAppPurchase) {
-      const groups = await readList(
-        client,
-        `/v1/apps/${input.app}/subscriptionGroups`,
-        { "fields[subscriptionGroups]": "referenceName" },
-      );
-      for (const group of groups.data) {
-        const subscriptions = await readList(
-          client,
-          `/v1/subscriptionGroups/${group.id}/subscriptions`,
-          { "fields[subscriptions]": "state" },
-        );
-        if (approved(subscriptions.data)) {
-          firstInAppPurchase = false;
-          break;
-        }
-      }
-    }
-  }
-  const firstNote =
-    "This is the app's first in-app purchase: Apple reviews it only with an app version. On the App Store Connect website, add it for review on the version's page (In-App Purchases and Subscriptions) and submit the version.";
-  if (input.dryRun) {
-    return {
-      dryRun: true,
-      inAppPurchase: product,
-      firstInAppPurchase,
-      note:
-        firstInAppPurchase === true
-          ? firstNote
-          : firstInAppPurchase === null
-            ? "Pass --app <app-id> to check whether this is the app's first in-app purchase, which Apple accepts only with an app version on the website."
-            : undefined,
-    };
-  }
-  if (firstInAppPurchase) throw new InvalidInputError(firstNote);
-  await client.post("/v1/inAppPurchaseSubmissions", {
-    data: {
-      type: "inAppPurchaseSubmissions",
-      relationships: {
-        inAppPurchaseV2: relationship("inAppPurchases", input.iapId),
-      },
-    },
-  });
-  return { dryRun: false, inAppPurchase: product };
-}
-
-function requireSubmittable(state: unknown, what: string) {
-  if (typeof state !== "string" || !SUBMITTABLE.has(state)) {
+  const purchases = await listPurchases(client, input.app);
+  const purchase = purchases.data.find(({ id }) => id === input.iapId);
+  if (!purchase) {
     throw new InvalidInputError(
-      `${what} is ${String(state ?? "in an unknown state")}; only one that is ${[...SUBMITTABLE].join(", ")} can be submitted. MISSING_METADATA means it still needs a localization, price, availability or review screenshot.`,
+      `In-app purchase ${input.iapId} does not belong to app ${input.app}; give its own app with --app.`,
     );
   }
+  return submitProduct(
+    client,
+    input,
+    [partToSubmit(IAP_KIND, purchases, purchase)],
+    { inAppPurchase: shapeIap(purchase) },
+    firstPurchases(purchases),
+  );
 }
 
 export const createSubscriptionGroupInput = z.object({
@@ -1319,13 +1682,8 @@ export async function localizeSubscriptionGroup(
   return {
     groupId: input.groupId,
     ...(await localize(client, {
-      listPath: `/v1/subscriptionGroups/${input.groupId}/subscriptionGroupLocalizations`,
-      type: "subscriptionGroupLocalizations",
-      parent: {
-        relationship: "subscriptionGroup",
-        type: "subscriptionGroups",
-        id: input.groupId,
-      },
+      kind: GROUP_KIND,
+      id: input.groupId,
       locale: input.locale,
       values: { name: input.name, customAppName: input.customAppName },
       dryRun: input.dryRun,
@@ -1440,13 +1798,8 @@ export async function localizeSubscription(
   return {
     subscriptionId: input.subscriptionId,
     ...(await localize(client, {
-      listPath: `/v1/subscriptions/${input.subscriptionId}/subscriptionLocalizations`,
-      type: "subscriptionLocalizations",
-      parent: {
-        relationship: "subscription",
-        type: "subscriptions",
-        id: input.subscriptionId,
-      },
+      kind: SUBSCRIPTION_KIND,
+      id: input.subscriptionId,
       locale: input.locale,
       values: { name: input.name, description: input.description },
       dryRun: input.dryRun,
@@ -1685,10 +2038,11 @@ async function previewPriceChange(
  * Prices a subscription in every territory from the base territory's price,
  * one price per territory as Apple's API takes them, with any volume
  * pricing tiers. For a live subscription, existing subscribers keep their
- * price unless `preserveCurrentPrice` is false; then Apple tells them of the
- * change, and asks for their consent to an increase where the law requires
- * it. The dry run shows Apple's preview of that change for each territory
- * already priced.
+ * price after an increase unless `preserveCurrentPrice` is false; then Apple
+ * tells them of the change, and asks for their consent where the law requires
+ * it. After a decrease, Apple renews them at the lower price either way. The
+ * dry run shows Apple's preview of that change for each territory already
+ * priced.
  */
 export async function priceSubscription(
   client: AscClient,
@@ -1928,30 +2282,40 @@ export async function uploadSubscriptionReviewScreenshot(
 
 export const submitSubscriptionInput = z.object({
   subscriptionId: idSchema("subscriptions"),
-  dryRun: z.boolean().default(false),
+  ...submitInput,
 });
 
-/** Submits a subscription for review; a group's first subscription goes with the next app version. */
+/**
+ * Submits a subscription's new version for review, or with `draftOnly` adds
+ * it to the draft. A group that was never approved goes with it, or Apple
+ * refuses the submission. Apple takes an app's first subscription only with
+ * a new app version.
+ */
 export async function submitSubscription(
   client: AscClient,
   input: z.output<typeof submitSubscriptionInput>,
 ) {
-  const { data } = await client.get<{ data: AscResource<Attributes> }>(
-    `/v1/subscriptions/${input.subscriptionId}`,
+  const { document, groups } = await listGroups(client, input.app);
+  const found = groups.find(({ subscriptions }) =>
+    subscriptions.data.some(({ id }) => id === input.subscriptionId),
   );
-  const subscription = shapeSubscription(data);
-  requireSubmittable(
-    subscription.state,
-    `Subscription ${input.subscriptionId}`,
+  const subscription = found?.subscriptions.data.find(
+    ({ id }) => id === input.subscriptionId,
   );
-  if (input.dryRun) return { dryRun: true, subscription };
-  await client.post("/v1/subscriptionSubmissions", {
-    data: {
-      type: "subscriptionSubmissions",
-      relationships: {
-        subscription: relationship("subscriptions", input.subscriptionId),
-      },
-    },
-  });
-  return { dryRun: false, subscription };
+  if (!found || !subscription) {
+    throw new InvalidInputError(
+      `Subscription ${input.subscriptionId} does not belong to app ${input.app}; give its own app with --app.`,
+    );
+  }
+  const { group, subscriptions, approved } = found;
+  const part = partToSubmit(SUBSCRIPTION_KIND, subscriptions, subscription);
+  return submitProduct(
+    client,
+    input,
+    approved || wasApproved(document, group)
+      ? [part]
+      : [partToSubmit(GROUP_KIND, document, group), part],
+    { subscription: shapeSubscription(subscription) },
+    firstSubscriptions(groups),
+  );
 }

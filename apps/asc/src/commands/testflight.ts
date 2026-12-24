@@ -718,7 +718,7 @@ export async function submitBetaReview(
       : undefined;
   if (details && details.missing.length > 0) {
     throw new InvalidInputError(
-      `The app's beta app review details are missing: ${details.missing.join(", ")}. Fill them in under TestFlight > Test Information in App Store Connect, then run this again.`,
+      `The app's beta app review details are missing: ${details.missing.join(", ")}. Fill them in with testflight review-details set ${build.appId}, then run this again.`,
     );
   }
   if (input.dryRun) {

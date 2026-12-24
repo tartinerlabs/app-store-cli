@@ -795,7 +795,9 @@ export async function pushMetadata(
   }));
   const uploaded =
     files.length > 0
-      ? await placeFiles(client, input.appId, target, files)
+      ? await placeFiles(client, input.appId, target, files, {
+          rerunSkipsPlaced: true,
+        })
       : [];
   const placementIds = new Map([
     ...matched,

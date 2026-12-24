@@ -1103,7 +1103,7 @@ export function createProgram(
     .option("--platform <platform>", "IOS, MAC_OS, TV_OS or VISION_OS", "IOS")
     .option(
       "--sync-screenshots",
-      "also remove and reorder screenshots and previews to match the folder",
+      "also remove and reorder screenshots and previews to match the folder; a folder pulled with --no-media removes them all",
     )
     .option("--ignore-lint", "push even when the lint finds errors")
     .option(
@@ -1441,7 +1441,7 @@ export function createProgram(
   iap
     .command("show")
     .description(
-      "One in-app purchase: its review state, localizations, availability, base territory, the prices in effect today in each territory, and its offer codes with their counts (never the codes).",
+      "One in-app purchase: its review state, versions and their states, the newest version's localizations, availability, base territory, the prices in effect today in each territory, and its offer codes with their counts (never the codes).",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .action(async (iapId: string, _options, command: Command) => {
@@ -1461,7 +1461,7 @@ export function createProgram(
   subscriptions
     .command("show")
     .description(
-      "One subscription: its review state, localizations, availability, the price in effect today and scheduled changes in each territory, introductory offers that have not ended, promotional offers, offer codes with their counts (never the codes) and win-back offers that have not ended.",
+      "One subscription: its review state, versions and their states, the newest version's localizations, availability, the price in effect today and scheduled changes in each territory, introductory offers that have not ended, promotional offers, offer codes with their counts (never the codes) and win-back offers that have not ended.",
     )
     .argument(
       "<subscription-id>",
@@ -1537,7 +1537,7 @@ export function createProgram(
   iap
     .command("localize")
     .description(
-      "Set one locale's display name and description of an in-app purchase, adding the locale if it is new. With --dry-run, prints the current and new values.",
+      "Set one locale's display name and description of an in-app purchase, adding the locale if it is new. The change goes into the version being prepared or, when the newest is approved, a new one, and reaches customers after iap submit and App Review. With --dry-run, prints the current and new values.",
     )
     .argument("<iap-id>", "in-app purchase id from the iap command")
     .option("--locale <locale>", "such as en-US (required)")
@@ -1628,20 +1628,45 @@ export function createProgram(
       );
     });
 
-  iap
-    .command("submit")
-    .description(
-      "Submit an in-app purchase for review. Apple takes an app's first in-app purchase only on the App Store Connect website, added for review with an app version; pass --app to check for that before submitting. With --dry-run, prints the product and its state.",
-    )
-    .argument("<iap-id>", "in-app purchase id from the iap command")
-    .option(
-      "--app <app-id>",
-      "the purchase's app, to check whether this is its first in-app purchase",
-    )
-    .option(...DRY_RUN)
-    .action(async (iapId: string, options, command: Command) => {
-      await runWrite(command, submitIapInput, { iapId, ...options }, submitIap);
-    });
+  const SUBMIT_HELP =
+    "Refuses one that is missing metadata, has no new version (localize starts one), is in review, or was rejected (resubmit that in App Store Connect). Apple allows one submission without an app version in review at a time per platform, so send several products together: add each with --draft-only, except the last with --with-draft-items. With --dry-run, prints the product, what would go to review and the submission it would use.";
+
+  /** Where a product goes for review, for iap submit and subscriptions submit. */
+  function submitOptions(target: Command): Command {
+    return target
+      .option(
+        "--app <app-id>",
+        "the product's app, from the apps command (required)",
+      )
+      .addOption(
+        new Option(
+          "--platform <platform>",
+          "the review submission's platform; to go with an app version, that version's",
+        )
+          .choices([...PLATFORMS])
+          .default("IOS"),
+      )
+      .option(
+        "--draft-only",
+        "add it to the app's review submission being prepared, or a new one, without submitting",
+      )
+      .option(
+        "--with-draft-items",
+        "submit even when that submission holds other items, which then go for review too",
+      )
+      .option(...DRY_RUN);
+  }
+
+  submitOptions(
+    iap
+      .command("submit")
+      .description(
+        `Submit an in-app purchase for review. An app's first purchase of each type needs a new app version: add it with --draft-only, then send both with versions submit --with-draft-items. ${SUBMIT_HELP}`,
+      )
+      .argument("<iap-id>", "in-app purchase id from the iap command"),
+  ).action(async (iapId: string, options, command: Command) => {
+    await runWrite(command, submitIapInput, { iapId, ...options }, submitIap);
+  });
 
   const group = subscriptions
     .command("group")
@@ -1670,7 +1695,7 @@ export function createProgram(
   group
     .command("localize")
     .description(
-      "Set one locale's display name of a subscription group, and the app name shown with it. With --dry-run, prints the current and new values.",
+      "Set one locale's display name of a subscription group, and the app name shown with it, in the version being prepared or, when the newest is approved, a new one. A new group goes to review with its first subscription; submit a later change in App Store Connect. With --dry-run, prints the current and new values.",
     )
     .argument("<group-id>", "group id from the subscriptions command")
     .option("--locale <locale>", "such as en-US (required)")
@@ -1746,7 +1771,7 @@ export function createProgram(
   subscriptions
     .command("localize")
     .description(
-      "Set one locale's display name and description of a subscription, adding the locale if it is new. With --dry-run, prints the current and new values.",
+      "Set one locale's display name and description of a subscription, adding the locale if it is new. The change goes into the version being prepared or, when the newest is approved, a new one, and reaches customers after subscriptions submit and App Review. With --dry-run, prints the current and new values.",
     )
     .argument(
       "<subscription-id>",
@@ -1768,7 +1793,7 @@ export function createProgram(
   subscriptions
     .command("price")
     .description(
-      "Price a subscription in every territory from the base territory's price, using Apple's equalized price points, with any territories priced by hand or, for a multiseat subscription, volume pricing tiers that Apple equalizes. Existing subscribers keep their price unless --no-preserve-current-price; then Apple tells them, and asks for consent to an increase where required. With --dry-run, prints the current, scheduled and new prices, with Apple's preview of how each change affects existing subscribers.",
+      "Price a subscription in every territory from the base territory's price, using Apple's equalized price points, with any territories priced by hand or, for a multiseat subscription, volume pricing tiers that Apple equalizes. Territories already priced by hand get the equalized price too unless repeated with --override. After an increase, existing subscribers keep their price unless --no-preserve-current-price; then Apple tells them, and asks for consent where required. After a decrease, Apple always renews them at the lower price, and once in effect it cannot be reversed. With --dry-run, prints the current, scheduled and new prices, with Apple's preview of how each change affects existing subscribers.",
     )
     .argument(
       "<subscription-id>",
@@ -1785,7 +1810,7 @@ export function createProgram(
     .option("--start-date <date>", "when the new price starts (default: now)")
     .option(
       "--no-preserve-current-price",
-      "move existing subscribers to the new price too",
+      "after an increase, move existing subscribers to the new price too",
     )
     .option(...DRY_RUN)
     .action(async (subscriptionId: string, options, command: Command) => {
@@ -1870,24 +1895,24 @@ export function createProgram(
       );
     });
 
-  subscriptions
-    .command("submit")
-    .description(
-      "Submit a subscription for review. A group's first subscription is reviewed with the next app version submitted. With --dry-run, prints the subscription and its state.",
-    )
-    .argument(
-      "<subscription-id>",
-      "subscription id from the subscriptions command",
-    )
-    .option(...DRY_RUN)
-    .action(async (subscriptionId: string, options, command: Command) => {
-      await runWrite(
-        command,
-        submitSubscriptionInput,
-        { subscriptionId, ...options },
-        submitSubscription,
-      );
-    });
+  submitOptions(
+    subscriptions
+      .command("submit")
+      .description(
+        `Submit a subscription for review, with its group if that was never approved. An app's first subscription needs a new app version: add it with --draft-only, then send both with versions submit --with-draft-items. ${SUBMIT_HELP}`,
+      )
+      .argument(
+        "<subscription-id>",
+        "subscription id from the subscriptions command",
+      ),
+  ).action(async (subscriptionId: string, options, command: Command) => {
+    await runWrite(
+      command,
+      submitSubscriptionInput,
+      { subscriptionId, ...options },
+      submitSubscription,
+    );
+  });
 
   const offers = subscriptions
     .command("offers")
@@ -1985,6 +2010,9 @@ export function createProgram(
       );
     });
 
+  const OFFER_ID =
+    "the offer's id from subscriptions offers, not its offerId or offerCode";
+
   const promo = offers
     .command("promo")
     .description(
@@ -2019,7 +2047,7 @@ export function createProgram(
     .description(
       "Replace a paid promotional offer's prices. With --dry-run, prints the offer and its new prices.",
     )
-    .argument("<offer-id>", "offer id from subscriptions offers")
+    .argument("<offer-id>", OFFER_ID)
     .option(...PRICE_OPTIONS.base)
     .option(...PRICE_OPTIONS.price)
     .option(...PRICE_OPTIONS.override, collectList)
@@ -2036,7 +2064,7 @@ export function createProgram(
   promo
     .command("delete")
     .description("Delete a promotional offer. With --dry-run, prints it.")
-    .argument("<offer-id>", "offer id from subscriptions offers")
+    .argument("<offer-id>", OFFER_ID)
     .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
@@ -2228,7 +2256,7 @@ export function createProgram(
       .description(
         "Change a win-back offer's eligibility, dates, priority or promotion. With --dry-run, prints the current and new values.",
       )
-      .argument("<offer-id>", "offer id from subscriptions offers"),
+      .argument("<offer-id>", OFFER_ID),
   )
     .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
@@ -2243,7 +2271,7 @@ export function createProgram(
   winBack
     .command("delete")
     .description("Delete a win-back offer. With --dry-run, prints it.")
-    .argument("<offer-id>", "offer id from subscriptions offers")
+    .argument("<offer-id>", OFFER_ID)
     .option(...DRY_RUN)
     .action(async (offerId: string, options, command: Command) => {
       await runWrite(
@@ -4540,7 +4568,7 @@ export function createProgram(
   signing
     .command("uninstall")
     .description(
-      "macOS only: remove a keychain made by signing install from the search list and delete it. Never deletes the login keychain. With --dry-run, prints the keychain.",
+      "macOS only: remove a keychain, such as one made by signing install, from the search list and delete it with everything in it. It deletes whichever keychain file is named, except the login keychain. With --dry-run, prints the keychain.",
     )
     .option(...KEYCHAIN)
     .option(...DRY_RUN)

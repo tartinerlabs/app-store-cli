@@ -319,7 +319,7 @@ export async function checkVersion(
   const pricingCheck = result(
     "pricing",
     !pricing || pricing.manualPrices.length === 0
-      ? ["the app has no price set; set one in App Store Connect."]
+      ? ["the app has no price set; use pricing set."]
       : [],
     {
       baseTerritory: pricing?.baseTerritory ?? null,

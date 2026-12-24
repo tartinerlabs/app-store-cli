@@ -70,7 +70,7 @@ Do not call `command.error()` inside the function given to `runWrite`: the proce
 Reuse these instead of writing another copy:
 
 - `screenshots.ts`: `planUpload` and `placeFiles`, which put screenshots, app previews and event media on a page through an `UploadTarget`
-- `custom-pages.ts`: `reviewDraft` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests and events). In-app purchases, subscriptions and TestFlight builds have their own submit endpoints.
+- `custom-pages.ts`: `reviewDraft`, `addToReview` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests, events, in-app purchases and subscriptions). TestFlight builds have their own submit endpoint.
 - `build-upload.ts`: `sendParts` and `md5`
 - `pricing.ts`: `allPages`, `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
 - `EDITABLE_STATES` differs between `metadata.ts` (versions) and `app-info.ts` (app infos), as does `readVersion` between `metadata.ts` and `release.ts`.
@@ -85,6 +85,7 @@ Mocked tests accept any path, query or body, so they do not show that Apple will
 - Names vary by endpoint: an in-app purchase is `inAppPurchaseV2` in some relationships and `inAppPurchase` in others, and an upload is committed with `sourceFileChecksum`, `sourceFileChecksums` or neither. Take them from Apple's OpenAPI spec (4.6.1 was used so far), not from a similar command.
 - `filter[...]` is not always an exact match: `filter[identifier]` also matches prefixes. Compare the value before acting on what comes back.
 - Dates carry mixed UTC offsets. Compare them with `Date.parse`, not as strings.
+- In-app purchases, subscriptions and subscription groups keep their names and descriptions in versions, which are what goes to review (`VersionKind` in `iap.ts`). Apple's documentation, but not its spec, marks the older requests as deprecated: `inAppPurchaseSubmissions`, `subscriptionSubmissions`, and localizations and images read from or written to the product itself.
 - `appScreenshotSets`, `appPreviewSets`, `appEventScreenshots`, `appEventVideoClips` and `subscriptionAvailabilities` are deprecated. Screenshots, app previews and event media go through the App Asset Library in `screenshots.ts`; App Clip and Game Center images, review screenshots and review attachments have their own endpoints.
 - Apple has no API to reset ratings, withdraw a beta app review submission or create a release of a background asset pack.
 - Comments mark assumptions about Apple that were not tried on the real API with "Assumption:" or "Unverified"; mark new ones too. No mark does not mean it was tried: the offer and volume tier writes in `subscription-offers.ts` and `iap.ts`, `containerFilePath` in `xcode-cloud workflows set` and Apple refusing duplicate profile names in `signing.ts` are all unverified.
@@ -102,3 +103,7 @@ Tests need no key and no network. They run `createProgram` with a mocked client 
 ## How `aso` works
 
 `createProgram(client, { now })` in `apps/aso/src/cli.ts` wires `keywords lint` (no requests), `ranks check` and `competitors diff`. Tests mock `AppStoreClient` (`src/appstore/client.ts`), which leaves 3 seconds between requests to stay under Apple's limit of about 20 a minute per IP, and retries after 60 and 120 seconds. It has its own `src/utils/errors.ts`.
+
+## Agent skills
+
+`skills/asc` and `skills/aso` are what users install to teach their agent these tools. They hold what `--help` leaves out: the order of steps, which id goes where, and traps. Nothing checks them against the code, so when a command, option, output field or refusal changes, search `skills/` for it and update the text in the same change. Show writes there with `--dry-run`, since agents copy the examples.

@@ -472,9 +472,22 @@ export interface ReviewItem {
     | "appStoreVersion"
     | "appCustomProductPageVersion"
     | "appStoreVersionExperimentV2"
-    | "appEvent";
+    | "appEvent"
+    | "inAppPurchaseVersion"
+    | "subscriptionVersion"
+    | "subscriptionGroupVersion";
   type: string;
   id: string;
+}
+
+/** A review submission to add items to: one being prepared, or without an `id`, one still to be created. */
+export interface ReviewDraft {
+  id?: string;
+  platform: string | null;
+  /** The items asked for that it does not hold yet. */
+  missing: ReviewItem[];
+  /** What else it holds. */
+  others: { relationship?: string; id: string }[];
 }
 
 /**
@@ -506,7 +519,7 @@ const REVIEW_ITEM_RELATIONSHIPS = [
 
 /**
  * The app's review submission being prepared for the platform, if any,
- * whether it already holds the item, and the other items it holds. Apple
+ * which of the items it still lacks, and what else it holds. Apple
  * also returns a draft with no platform (the website makes one when an
  * in-app purchase is added for review) for any platform filter, so a draft
  * for the platform is preferred and one with no platform is used only when
@@ -518,9 +531,9 @@ export async function reviewDraft(
   client: AscClient,
   appId: string,
   platform: string,
-  item: ReviewItem,
+  items: ReviewItem[],
   options: { allowOthers?: boolean; allowFlag?: string } = {},
-) {
+): Promise<ReviewDraft> {
   const drafts = await client.get<AscDocument<{ platform?: string | null }>>(
     "/v1/reviewSubmissions",
     {
@@ -547,9 +560,9 @@ export async function reviewDraft(
   }
   const draft = candidates[0];
   if (!draft) {
-    return { id: undefined, platform: null, alreadyAdded: false, others: [] };
+    return { platform: null, missing: items, others: [] };
   }
-  const items = await client.get<AscDocument<unknown>>(
+  const held = await client.get<AscDocument<unknown>>(
     `/v1/reviewSubmissions/${draft.id}/items`,
     {
       "fields[reviewSubmissionItems]": ["state", ...REVIEW_ITEM_RELATIONSHIPS],
@@ -557,13 +570,13 @@ export async function reviewDraft(
       limit: 200,
     },
   );
-  const alreadyAdded = items.data.some(
-    (entry) => entry.relationships?.[item.relationship]?.data?.id === item.id,
+  const holds = (entry: AscResource<unknown>, item: ReviewItem) =>
+    entry.relationships?.[item.relationship]?.data?.id === item.id;
+  const missing = items.filter(
+    (item) => !held.data.some((entry) => holds(entry, item)),
   );
-  const others = items.data
-    .filter(
-      (entry) => entry.relationships?.[item.relationship]?.data?.id !== item.id,
-    )
+  const others = held.data
+    .filter((entry) => !items.some((item) => holds(entry, item)))
     .map((entry) => {
       const [relationship, content] =
         Object.entries(entry.relationships ?? {}).find(
@@ -585,22 +598,21 @@ export async function reviewDraft(
       }.`,
     );
   }
-  return { id: draft.id, platform: draftPlatform, alreadyAdded, others };
+  return { id: draft.id, platform: draftPlatform, missing, others };
 }
 
 /**
- * Adds the item to the draft from `reviewDraft`, or to a new review
- * submission, and submits it.
+ * Adds the missing items to the draft from `reviewDraft`, creating the
+ * review submission if there is none, without submitting it. Keeps `draft`
+ * up to date after each request, so a caller can say how far it got.
  */
-export async function submitForReview(
+export async function addToReview(
   client: AscClient,
   appId: string,
   platform: string,
-  draft: Awaited<ReturnType<typeof reviewDraft>>,
-  item: ReviewItem,
-) {
-  let submissionId = draft.id;
-  if (!submissionId) {
+  draft: ReviewDraft,
+): Promise<string> {
+  if (!draft.id) {
     const created = await client.post<{ data: AscResource }>(
       "/v1/reviewSubmissions",
       {
@@ -611,21 +623,33 @@ export async function submitForReview(
         },
       },
     );
-    submissionId = created.data.id;
+    draft.id = created.data.id;
   }
-  if (!draft.alreadyAdded) {
+  for (const item of draft.missing) {
     await client.post("/v1/reviewSubmissionItems", {
       data: {
         type: "reviewSubmissionItems",
         relationships: {
           reviewSubmission: {
-            data: { type: "reviewSubmissions", id: submissionId },
+            data: { type: "reviewSubmissions", id: draft.id },
           },
           [item.relationship]: { data: { type: item.type, id: item.id } },
         },
       },
     });
+    draft.missing = draft.missing.filter((entry) => entry !== item);
   }
+  return draft.id;
+}
+
+/** Adds the missing items to the draft with `addToReview`, and submits it. */
+export async function submitForReview(
+  client: AscClient,
+  appId: string,
+  platform: string,
+  draft: ReviewDraft,
+) {
+  const submissionId = await addToReview(client, appId, platform, draft);
   const submitted = await client.patch<{
     data: AscResource<{ state?: string }>;
   }>(`/v1/reviewSubmissions/${submissionId}`, {
@@ -662,7 +686,7 @@ export async function submitCustomPage(
     type: "appCustomProductPageVersions",
     id: input.versionId,
   } as const;
-  const draft = await reviewDraft(client, appId, input.platform, item);
+  const draft = await reviewDraft(client, appId, input.platform, [item]);
   if (input.dryRun) {
     return {
       dryRun: true,
@@ -676,6 +700,6 @@ export async function submitCustomPage(
     dryRun: false,
     action: "submit",
     versionId: input.versionId,
-    ...(await submitForReview(client, appId, input.platform, draft, item)),
+    ...(await submitForReview(client, appId, input.platform, draft)),
   };
 }

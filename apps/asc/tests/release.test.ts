@@ -635,7 +635,18 @@ describe("versions submit", () => {
     [{ state: "READY_FOR_DISTRIBUTION" }, "is READY_FOR_DISTRIBUTION"],
     [
       { submissions: [{ id: "RS1", state: "WAITING_FOR_REVIEW" }] },
-      "already in review submission RS1",
+      "already in review submission RS1, which is WAITING_FOR_REVIEW. To change the version, cancel the submission with versions cancel-review first.",
+    ],
+    [
+      {
+        state: "REJECTED",
+        submissions: [{ id: "RS1", state: "UNRESOLVED_ISSUES" }],
+      },
+      "which is UNRESOLVED_ISSUES. Resubmit it in App Store Connect; versions cancel-review cannot cancel it.",
+    ],
+    [
+      { submissions: [{ id: "RS1", state: "CANCELING" }] },
+      "which is CANCELING. Wait until it is cancelled",
     ],
     [
       { ageRating: { gambling: false, socialMedia: null, kidsAgeBand: null } },
@@ -740,7 +751,7 @@ describe("versions cancel-review", () => {
     [
       { submissions: [{ id: "RS1", state: "UNRESOLVED_ISSUES" }] },
       "[invalid_input]",
-      "can no longer be cancelled",
+      "can no longer be cancelled; change the rejected version and resubmit it in App Store Connect.",
     ],
     [
       { submissions: [{ id: "RS1", state: "CANCELING" }] },

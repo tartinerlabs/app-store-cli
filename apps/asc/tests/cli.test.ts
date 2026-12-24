@@ -712,9 +712,24 @@ describe("builds wait", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("[unavailable]");
-    expect(result.stderr).toContain("still processing after 1 minute;");
+    expect(result.stderr).toContain(
+      "still processing after 1 minute; keep waiting with builds wait.",
+    );
     // Checks at 0s, 20s, 40s and 60s; a fifth at 80s would pass the deadline.
     expect(client.get).toHaveBeenCalledTimes(4);
+  });
+
+  it("should say how to go on when the build never appeared", async () => {
+    const { provider } = sequence(page());
+    const result = await run(
+      [...args, "--timeout", "1"],
+      provider,
+      clock().options,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "did not appear within 1 minute; check its number, version and platform with the builds command, or keep waiting with builds wait",
+    );
   });
 
   it("should fail at once on other errors", async () => {
@@ -3175,7 +3190,11 @@ describe("screenshots upload", () => {
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("HTTP 409");
     expect(result.stderr).toContain("Stopped at en-US/10-home.png");
-    expect(result.stderr).toContain("en-US/2-menu.jpg (NP1)");
+    // This command adds every file again, unlike metadata push.
+    expect(result.stderr).toContain(
+      "leave them out of a rerun: en-US/2-menu.jpg (NP1).",
+    );
+    expect(result.stderr).not.toContain("folder unchanged");
   });
 
   it("should say a refused part is not about the key", async () => {
@@ -6989,7 +7008,7 @@ describe("testflight review submit", () => {
     );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      "[invalid_input] The app's beta app review details are missing: contact last name, contact phone, demo account password.",
+      "[invalid_input] The app's beta app review details are missing: contact last name, contact phone, demo account password. Fill them in with testflight review-details set 123, then run this again.",
     );
     expect(client.post).not.toHaveBeenCalled();
   });

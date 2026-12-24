@@ -261,7 +261,7 @@ export function classifyError(error: unknown): ClassifiedError {
       return {
         ...base,
         kind: "not_found",
-        message: `App Store Connect found no such resource; check the app ID with the apps command.${appleDetail(detail, associated)}`,
+        message: `App Store Connect found no such resource: an id may be wrong or of another kind, or the resource may not exist yet.${appleDetail(detail, associated)}`,
       };
     }
     if (

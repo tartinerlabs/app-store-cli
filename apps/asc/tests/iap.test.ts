@@ -175,7 +175,19 @@ describe("iap show", () => {
         },
       },
     },
-    "/v2/inAppPurchases/IAP1/inAppPurchaseLocalizations": list([
+    "/v2/inAppPurchases/IAP1/versions": list([
+      {
+        type: "inAppPurchaseVersions",
+        id: "VER1",
+        attributes: { version: 1, state: "REPLACED_WITH_NEW_VERSION" },
+      },
+      {
+        type: "inAppPurchaseVersions",
+        id: "VER2",
+        attributes: { version: 2, state: "APPROVED" },
+      },
+    ]),
+    "/v1/inAppPurchaseVersions/VER2/localizations": list([
       {
         type: "inAppPurchaseLocalizations",
         id: "L1",
@@ -183,7 +195,6 @@ describe("iap show", () => {
           locale: "en-US",
           name: "Pro",
           description: "Unlock everything",
-          state: "APPROVED",
         },
       },
     ]),
@@ -266,13 +277,16 @@ describe("iap show", () => {
       referenceName: "Pro",
       state: "APPROVED",
     });
+    expect(output.versions).toEqual([
+      { id: "VER2", version: 2, state: "APPROVED" },
+      { id: "VER1", version: 1, state: "REPLACED_WITH_NEW_VERSION" },
+    ]);
     expect(output.localizations).toEqual([
       {
         id: "L1",
         locale: "en-US",
         name: "Pro",
         description: "Unlock everything",
-        state: "APPROVED",
       },
     ]);
     expect(output.availability).toEqual({
@@ -427,7 +441,7 @@ describe("subscriptions show", () => {
           },
         },
       },
-      [`${base}/subscriptionLocalizations`]: list([]),
+      [`${base}/versions`]: list([]),
       [`${base}/planAvailabilities`]: list([
         {
           type: "subscriptionPlanAvailabilities",

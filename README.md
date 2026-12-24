@@ -126,6 +126,14 @@ aso competitors diff APP_ID OTHER_APP_ID --snapshot competitors-us.json
 
 Apple allows about 20 searches and lookups a minute per IP address, so `aso` leaves 3 seconds between requests. Run it on your own machine: shared cloud addresses use up that limit. Ranks come from Apple's public search API and can differ from what a device shows.
 
+## Agent skills
+
+[`skills/`](skills) teaches Claude Code and other coding agents to use both tools safely. Install them with the [skills CLI](https://github.com/vercel-labs/skills):
+
+```sh
+bunx skills add tartinerlabs/app-store-cli
+```
+
 ## Development
 
 ```sh

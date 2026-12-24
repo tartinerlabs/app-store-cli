@@ -10,6 +10,7 @@ import {
   createProgram,
   type ProgramOptions,
 } from "../src/cli.ts";
+import { AscApiError } from "../src/utils/errors.ts";
 
 /** Runs the CLI, capturing stdout, stderr and the exit code. */
 async function run(
@@ -328,6 +329,48 @@ describe("builds upload", () => {
       processingState: "VALID",
     });
     expect(states).toEqual([]);
+  });
+
+  it("should say the file is already uploaded when --wait runs out of time", async () => {
+    const { client, provider } = uploadClient({
+      processingState: "PROCESSING",
+    });
+    let time = 0;
+    const result = await run(
+      [...args(await binary()), "--wait", "--timeout", "1"],
+      provider,
+      {
+        now: () => time,
+        sleep: async (ms) => {
+          time += ms;
+        },
+      },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(
+      "[unavailable] Build 42 was still processing after 1 minute",
+    );
+    expect(result.stderr).toContain(
+      "already uploaded (build upload U1), so do not upload it again. Follow the build with: builds wait 123 --build-number 42 --app-version 1.2.0 --platform IOS",
+    );
+    expect(client.upload).toHaveBeenCalledTimes(2);
+  });
+
+  it("should say the file is already uploaded when a later request fails", async () => {
+    const { client, provider } = uploadClient();
+    const answer = vi.mocked(client.get).getMockImplementation();
+    vi.mocked(client.get).mockImplementation((async (
+      path: string,
+      query: AscQuery = {},
+    ) => {
+      if (path === "/v1/buildUploads/U1") throw new AscApiError(503, undefined);
+      return answer?.(path, query);
+    }) as AscClient["get"]);
+    const result = await run(args(await binary()), provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("[unavailable]");
+    expect(result.stderr).toContain("so do not upload it again");
   });
 
   it("should refuse a build number the version already has", async () => {
