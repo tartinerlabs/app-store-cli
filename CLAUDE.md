@@ -1,0 +1,104 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs, no key). Neither imports the other. `README.md` describes every command for users.
+
+**`asc` write commands change the live App Store Connect account at once, without asking.** Add `--dry-run` when trying one out.
+
+## Commands
+
+Bun 1.5.0 does everything: packages, runtime, tests, types, lint, formatting and builds. To change the version, update `devEngines` and `@types/bun` in the root `package.json`, `.github/workflows/ci.yml` and `README.md`.
+
+```sh
+bun install
+bun run prepare                            # git hooks, in each new clone or worktree, if npm settings skip install scripts
+bun test --parallel                        # all tests, as CI runs them
+bun test apps/asc/tests/release.test.ts    # one file
+bun test -t "asc update"                   # by describe or test name
+bun check                                  # types
+bun lint
+bun fmt                                    # --check only reports
+bun run build                              # apps/asc/dist/asc and apps/aso/dist/aso
+```
+
+- The pre-commit hook needs `gitleaks` installed. It type-checks the working tree, not the commit: a broken file you did not stage blocks it, and a commit missing a file it needs passes. Without `bun run prepare`, a new worktree has no hooks and git says nothing. Commit messages are conventional commits with the scope `asc`, `aso` or none.
+- Versions are set by hand and are the same in all three `package.json` files; nothing bumps them from commits. After a change, run `bun install` and commit `bun.lock` too: CI fails on a stale one, and a clone that rewrites it can no longer pull with `asc update`.
+- Installed copies of `asc` and `aso` are links to `dist` in a clone, so `bun run build` there replaces the installed commands. `asc update` pulls that clone (fast-forward only) and rebuilds it.
+
+## How `asc` works
+
+Paths in this section are relative to `apps/asc`.
+
+`src/index.ts` calls `createProgram(getClient, options)` in `src/cli.ts`, which holds all the Commander wiring. The files in `src/commands/` hold no wiring, only Zod input schemas and functions that take an `AscClient` and the parsed input and return the result to print. They do not match commands one to one: `versions` is in `versions.ts`, `version-check.ts` and `release.ts`, and `iap.ts` also holds `subscriptions`. The imports at the top of `cli.ts` show what is where.
+
+- **`run`** in `cli.ts` validates the input, gets the client, prints the result as one JSON document on stdout and turns errors into `[kind] message` on stderr with exit code 1. Notes and progress go to `stderr(command)`.
+- **`runWrite`** wraps `run` for writes and logs each one to `~/Library/Logs/asc/writes.jsonl` (`src/asc/write-log.ts`). Only `src/index.ts` passes the logger, so tests never touch that file. `runLocalWrite` is for commands that need no key.
+- **`AscClient`** in `src/asc/client.ts` is what tests mock. `get`, `post`, `patch`, `delete` and `download` sign a fresh token and refuse any host but Apple's API. `upload` and `downloadSigned` send no token and accept any `https` URL, so give them only URLs from Apple's response.
+- **Errors**: throw a class from `src/utils/errors.ts` and handle new ones in `classifyError`. A plain `Error` prints only "Unexpected error". The generic 403 message names no role, so a command that needs a certain role or a team key wraps each request to say so (`withRoleHint` in `users.ts`, `write` in `release.ts`). Put that wrapper inside any `try` that throws `UploadIncompleteError`, or the hint is lost. A 409 prints as `[unexpected]` unless the command catches it.
+
+### Write commands
+
+A write command needs `.option(...DRY_RUN)`, `dryRun: z.boolean().default(false)` in its schema and `dryRun: options.dryRun` in the input passed to `runWrite`. Its function follows this order (`setContentRights` in `src/commands/apps.ts` is a short example):
+
+1. Read the current state and make every check that can refuse, so a dry run refuses what the real run would.
+2. `if (input.dryRun) return { dryRun: true, ... }`. Nothing else stops a dry run from writing: `runWrite` does not block requests.
+3. Write only what differs, then return `{ dryRun: false, ... }`, also naming what was replaced, deleted or skipped (old values under `current`). Users who skip the dry run see the old values nowhere else, and the write log keeps this result but not request bodies.
+
+If a write takes several requests and stops partway, throw `UploadIncompleteError` saying what was done and how to finish, with the original error as `cause`.
+
+Do not call `command.error()` inside the function given to `runWrite`: the process ends before the write is logged. Throw, or call it after `runWrite` returns.
+
+### Options
+
+- Commander gives the value to the parent when a command and its parent both define an option (`iap --type` and `iap create --type`). Read it with `command.optsWithGlobals()`. The parent's default and parser apply, so validate in the schema. Never define `--dry-run` on a command that has subcommands.
+- `--version` belongs to the root program: a subcommand given it prints the CLI's version and exits 0. Use `--app-version` or `--version-id`.
+- Declare a required option with `.option()`, "(required)" in its description and an error in the schema that names the flag, not with `.requiredOption()`, which skips the `[kind]` format (`aso` does use it).
+- Read a file an option names inside a `try`, as `readBody` in `cli.ts` does, or a missing file gives no useful error.
+- Zod drops unknown keys without an error, so an option whose name differs from its schema field must be mapped by hand in `cli.ts`, or it is ignored.
+- IDs that go into a request path use `appIdSchema` or `idSchema` from `src/schemas/common.ts`.
+- `README.md` is kept by hand: a new command needs a row, a new write has to be covered by the text on `--dry-run` for its group, and a changed rule often appears both there and in the command's `.description()`. Shell completion is generated from the registered commands.
+
+### Secrets and personal data
+
+- Take secrets from an environment variable or a file, not an option. The log hides only names ending in password, passphrase, secret or token (`isSecret` in `write-log.ts`); it keeps positional arguments and results as they are. Pass `logResult: false` if a result can hold a secret.
+- Keys, certificates, profiles, one-time offer codes and tester exports go only to a new file the user names (`flag: "wx"`, `mode: 0o600`), and the result prints the path. The exception is `signing sync`, which replaces files in `--out-dir` and keeps encrypted copies in its git store.
+- `users` and `sandbox testers` leave emails out unless `--emails` is given.
+
+### Shared code
+
+Reuse these instead of writing another copy:
+
+- `screenshots.ts`: `planUpload` and `placeFiles`, which put screenshots, app previews and event media on a page through an `UploadTarget`
+- `custom-pages.ts`: `reviewDraft` and `submitForReview`, for anything sent as an item of a review submission (versions, custom pages, page tests and events). In-app purchases, subscriptions and TestFlight builds have their own submit endpoints.
+- `build-upload.ts`: `sendParts` and `md5`
+- `pricing.ts`: `allPages`, `nearestPricePoint`, `planSchedule` and `inlinePrices`. Posting a price schedule replaces the whole old one, so go through `planSchedule`.
+- `EDITABLE_STATES` differs between `metadata.ts` (versions) and `app-info.ts` (app infos), as does `readVersion` between `metadata.ts` and `release.ts`.
+
+`versions attach-build` and `versions submit` (`release.ts`) and `versions check` (`version-check.ts`) each have their own checks on the build, so change them together. A new localized listing field has to be added by hand in `metadata.ts` or `app-info.ts`, `metadata-sync.ts`, `metadata-lint.ts` and `cli.ts`, in `versions.ts` if `versions create --copy-from` should copy it, and in `version-check.ts` if App Review requires it.
+
+## Apple's API
+
+Mocked tests accept any path, query or body, so they do not show that Apple will.
+
+- Apple returns a resource's relationships only when `include` names them, even if `fields[...]` lists them. Attributes come back only when they are in `fields[...]`, if the request sends it.
+- Names vary by endpoint: an in-app purchase is `inAppPurchaseV2` in some relationships and `inAppPurchase` in others, and an upload is committed with `sourceFileChecksum`, `sourceFileChecksums` or neither. Take them from Apple's OpenAPI spec (4.6.1 was used so far), not from a similar command.
+- `filter[...]` is not always an exact match: `filter[identifier]` also matches prefixes. Compare the value before acting on what comes back.
+- Dates carry mixed UTC offsets. Compare them with `Date.parse`, not as strings.
+- `appScreenshotSets`, `appPreviewSets`, `appEventScreenshots`, `appEventVideoClips` and `subscriptionAvailabilities` are deprecated. Screenshots, app previews and event media go through the App Asset Library in `screenshots.ts`; App Clip and Game Center images, review screenshots and review attachments have their own endpoints.
+- Apple has no API to reset ratings, withdraw a beta app review submission or create a release of a background asset pack.
+- Comments mark assumptions about Apple that were not tried on the real API with "Assumption:" or "Unverified"; mark new ones too. No mark does not mean it was tried: the offer and volume tier writes in `subscription-offers.ts` and `iap.ts`, `containerFilePath` in `xcode-cloud workflows set` and Apple refusing duplicate profile names in `signing.ts` are all unverified.
+
+## Tests
+
+Tests need no key and no network. They run `createProgram` with a mocked client (`mockClient` and `runCli` in `apps/asc/tests/team-harness.ts`) and use `vi` from `bun:test`.
+
+- Wrap a mocked `get` in `appleIncludes` (`apps/asc/tests/apple-includes.ts`), which drops relationships the request did not include. It is not the default, and commands have broken on real data without it. It does not drop attributes missing from `fields[...]`, so check the query in the test when a command reads a new one.
+- For each write, run it with `--dry-run` and check that no write method was called. `subscriptions price` is the exception: its dry run posts to Apple endpoints that only calculate.
+- Pass a fake `fetch` when testing `versions check`, `metadata push` or `metadata lint`, or they request the listing's real URLs.
+- Some commands read `ASC_ISSUER_ID`, `ASC_VENDOR_NUMBER`, `ASC_DEMO_ACCOUNT_PASSWORD`, `ASC_SIGNING_PASSPHRASE` or `ASC_KEYCHAIN_PASSWORD` from the environment, and the write log reads `ASC_KEY_ID`. Set them with `vi.stubEnv`, or a test can pass in CI and fail on a machine that exports them.
+- `.not.toHaveProperty("filter[apps]")` always passes, because the string is read as a path. Write `["filter[apps]"]`.
+
+## How `aso` works
+
+`createProgram(client, { now })` in `apps/aso/src/cli.ts` wires `keywords lint` (no requests), `ranks check` and `competitors diff`. Tests mock `AppStoreClient` (`src/appstore/client.ts`), which leaves 3 seconds between requests to stay under Apple's limit of about 20 a minute per IP, and retries after 60 and 120 seconds. It has its own `src/utils/errors.ts`.
