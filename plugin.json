@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "app-store-cli",
+  "version": "0.47.0",
+  "description": "Skills that teach coding agents to run App Store Connect with asc and App Store optimisation with aso. The command-line tools are installed separately.",
+  "author": {
+    "name": "Tartiner Labs",
+    "url": "https://github.com/tartinerlabs"
+  },
+  "homepage": "https://github.com/tartinerlabs/app-store-cli",
+  "repository": "https://github.com/tartinerlabs/app-store-cli",
+  "license": "MIT",
+  "keywords": [
+    "app-store-connect",
+    "app-store-optimisation",
+    "aso",
+    "testflight"
+  ]
+}
