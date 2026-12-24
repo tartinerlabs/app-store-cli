@@ -1,4 +1,10 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  fchmodSync,
+  mkdirSync,
+  openSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Command } from "commander";
@@ -42,7 +48,14 @@ export const WRITE_LOG_PATH = join(homedir(), "Library/Logs/asc/writes.jsonl");
 /** Appends an entry to a JSON Lines file that only the user can read. */
 export function appendWriteLog(entry: WriteLogEntry, path = WRITE_LOG_PATH) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  appendFileSync(path, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+  const file = openSync(path, "a", 0o600);
+  try {
+    // The mode above only applies to a new file; an existing one may be wider.
+    fchmodSync(file, 0o600);
+    appendFileSync(file, `${JSON.stringify(entry)}\n`);
+  } finally {
+    closeSync(file);
+  }
 }
 
 /** An option's value as the log may keep it. */

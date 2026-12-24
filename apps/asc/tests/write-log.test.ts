@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -276,6 +276,29 @@ describe("the write log", () => {
     ]);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect((await stat(join(path, ".."))).mode & 0o777).toBe(0o700);
+  });
+
+  it("makes an existing log private before adding to it", async () => {
+    const path = join(await mkdtemp(join(tmpdir(), "asc-log-")), "log.jsonl");
+    await writeFile(path, "{}\n");
+    await chmod(path, 0o644);
+
+    appendWriteLog(
+      {
+        time: "",
+        command: "api",
+        args: [],
+        options: {},
+        outcome: "finished",
+        requests: [],
+      },
+      path,
+    );
+
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const lines = (await readFile(path, "utf8")).trimEnd().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("{}");
   });
 
   it("records a write interrupted after its request went through", async () => {
