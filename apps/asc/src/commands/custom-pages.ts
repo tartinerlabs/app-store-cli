@@ -5,6 +5,7 @@ import {
   type AscResource,
   pageInfo,
 } from "../asc/client.ts";
+import { placeFiles, planUpload, showPlanned } from "../asc/media.ts";
 import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
 import {
   appIdSchema,
@@ -22,7 +23,6 @@ import {
   NotFoundError,
   UnexpectedResponseError,
 } from "../utils/errors.ts";
-import { placeFiles, planUpload, showPlanned } from "./screenshots.ts";
 
 /**
  * Custom product pages: alternate product pages of an app, each with

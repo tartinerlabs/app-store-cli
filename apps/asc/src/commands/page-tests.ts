@@ -5,6 +5,7 @@ import {
   type AscResource,
   pageInfo,
 } from "../asc/client.ts";
+import { placeFiles, planUpload, showPlanned } from "../asc/media.ts";
 import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
 import {
   appIdSchema,
@@ -20,7 +21,6 @@ import {
   UnexpectedResponseError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import { placeFiles, planUpload, showPlanned } from "./screenshots.ts";
 
 /**
  * Product page optimization tests (Apple's appStoreVersionExperimentsV2): an

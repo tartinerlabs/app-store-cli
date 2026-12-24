@@ -5,6 +5,13 @@ import {
   type AscResource,
   pageInfo,
 } from "../asc/client.ts";
+import {
+  EVENT_PLACEMENT_TYPES,
+  listPlacements,
+  placeFiles,
+  planUpload,
+  showPlanned,
+} from "../asc/media.ts";
 import { reviewDraft, submitForReview } from "../asc/review-submission.ts";
 import {
   appIdSchema,
@@ -23,13 +30,6 @@ import {
   NotFoundError,
   UploadIncompleteError,
 } from "../utils/errors.ts";
-import {
-  EVENT_PLACEMENT_TYPES,
-  listPlacements,
-  placeFiles,
-  planUpload,
-  showPlanned,
-} from "./screenshots.ts";
 
 /**
  * In-app events: event cards (a challenge, a live event, a new season) on
