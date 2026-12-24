@@ -1,5 +1,6 @@
 {
   "name": "app-store-cli",
+  "displayName": "App Store CLI",
   "version": "0.47.0",
   "description": "Skills that teach coding agents to run App Store Connect with asc and App Store optimisation with aso. The command-line tools are installed separately.",
   "author": {
