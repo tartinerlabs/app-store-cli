@@ -45,7 +45,7 @@ asc testflight testers export <app-id> --group <group-id> --out testers.csv
 ```
 
 - `add` and `import` send Apple's invitation email at once. Show the user how many are marked `invite` in the dry run.
-- `import` tries every row and exits 1 if any failed: read `failed` and `rows[].error`. `add` stops at the first refusal. Both are safe to run again, since people who are done show as `none`.
+- `import` tries every row and exits 1 if any failed: read `failed` and `rows[].error`. `add` stops at the first refusal, and its error names who was already added or invited. Both are safe to run again, since people who are done show as `none`.
 - `import` and `export` keep the emails out of the output, and so out of the conversation.
 - Export a group's testers before deleting the group. The deletion is final, and its dry run doesn't say how many people it holds.
 

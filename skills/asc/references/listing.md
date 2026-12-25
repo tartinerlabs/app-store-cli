@@ -73,6 +73,7 @@ asc screenshots reorder <version-id> --locale en-US --group <placement-group> --
 - **`screenshots upload` only adds.** Running it twice makes duplicates, so give it a folder with only the new files.
 - **`metadata push` skips a file it already knows by name** and never compares the picture. Give a redesigned screenshot a new name, after the `<GROUP>-<NN>-` part, which doesn't count. Then take the old one off the version with `screenshots delete`, or the page shows both.
 - **Apple checks the files afterwards.** Run `asc screenshots <version-id>` again a little later: `FAILED` means Apple refused the file.
+- **If `screenshots delete` stops partway**, run it again with only the ids its error lists as the rest. The full list would fail on the ones already gone.
 - To replace one: delete it, upload the new one, then reorder with every id of that group. New files land last.
 
 > **`metadata push --sync-screenshots` deletes** every screenshot and preview that a language's folder does not have. A folder pulled with `--no-media` would empty the store page. Read `remove` for each language in the dry run, and check that the pull's `skipped` was empty.

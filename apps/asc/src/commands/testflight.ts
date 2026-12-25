@@ -14,7 +14,11 @@ import {
   idSchema,
   limitSchema,
 } from "../schemas/common.ts";
-import { classifyError, InvalidInputError } from "../utils/errors.ts";
+import {
+  classifyError,
+  InvalidInputError,
+  UploadIncompleteError,
+} from "../utils/errors.ts";
 
 export const groupIdSchema = idSchema("testflight groups");
 
@@ -338,21 +342,31 @@ export async function addTesters(
       },
     );
   }
+  const done = toAdd.map((tester) => `added ${tester.email}`);
   for (const tester of testers) {
     if (tester.change !== "invite") continue;
-    const created = await client.post<{ data: AscResource }>(
-      "/v1/betaTesters",
-      {
-        data: {
-          type: "betaTesters",
-          attributes: { email: tester.email },
-          relationships: {
-            betaGroups: { data: [{ type: "betaGroups", id: input.group }] },
+    try {
+      const created = await client.post<{ data: AscResource }>(
+        "/v1/betaTesters",
+        {
+          data: {
+            type: "betaTesters",
+            attributes: { email: tester.email },
+            relationships: {
+              betaGroups: { data: [{ type: "betaGroups", id: input.group }] },
+            },
           },
         },
-      },
-    );
-    tester.testerId = created.data.id;
+      );
+      tester.testerId = created.data.id;
+    } catch (error) {
+      if (done.length === 0) throw error;
+      throw new UploadIncompleteError(
+        `Adding testers stopped at ${tester.email}; already done: ${done.join(", ")}. Run the command again to finish, without ${tester.email} if Apple refuses it.`,
+        { cause: error },
+      );
+    }
+    done.push(`invited ${tester.email}`);
   }
   return {
     dryRun: false,
