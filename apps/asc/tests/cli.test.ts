@@ -3080,8 +3080,12 @@ describe("screenshots upload", () => {
     // Every byte goes up once, in the parts Apple asked for.
     const parts = vi.mocked(client.upload).mock.calls;
     expect(parts).toHaveLength(8);
-    expect(parts[0]?.[0].url).toBe("https://upload.example/1");
-    expect(Buffer.concat(parts.slice(0, 2).map(([, part]) => part))).toEqual(
+    // The parts of one file go up in any order.
+    const first = parts
+      .slice(0, 2)
+      .toSorted(([a], [b]) => (a.offset ?? 0) - (b.offset ?? 0));
+    expect(first[0]?.[0].url).toBe("https://upload.example/1");
+    expect(Buffer.concat(first.map(([, part]) => part))).toEqual(
       Buffer.from(jpeg(2064, 2752)),
     );
     expect(client.patch).toHaveBeenCalledWith("/v1/appAssetLibraryVideos/A3", {

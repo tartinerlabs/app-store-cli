@@ -239,8 +239,12 @@ describe("background-assets", () => {
     // Two files, two parts each, read from the right offsets.
     expect(client.upload).toHaveBeenCalledTimes(4);
     expect(
-      new TextDecoder().decode(vi.mocked(client.upload).mock.calls[1]?.[1]),
-    ).toBe("456789");
+      vi
+        .mocked(client.upload)
+        .mock.calls.slice(0, 2)
+        .map(([, part]) => new TextDecoder().decode(part))
+        .toSorted(),
+    ).toEqual(["0123", "456789"]);
     const hash = createHash("md5").update("0123456789").digest("hex");
     expect(client.patch).toHaveBeenCalledWith(
       "/v1/backgroundAssetUploadFiles/F1",

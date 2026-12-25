@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import {
   InvalidInputError,
@@ -13,6 +13,7 @@ import {
   related,
   type UploadOperation,
 } from "./client.ts";
+import { sendParts } from "./upload.ts";
 
 export const PLACEMENT_TYPES = ["APP_SCREENSHOT", "APP_PREVIEW"] as const;
 
@@ -368,7 +369,7 @@ export async function planUpload(
       const groupless =
         Boolean(target.placementTypes) && typeGroups.length === 0;
       if (!placementGroup && !groupless && !isVideo(file)) {
-        const size = imageSize(await readFile(path));
+        const size = imageSize(await Bun.file(path).bytes());
         const groups = size
           ? refData.groupsFor(placementType, size.width, size.height)
           : [];
@@ -398,7 +399,7 @@ export async function planUpload(
         path,
         placementType,
         placementGroup,
-        fileSize: (await stat(path)).size,
+        fileSize: (await Bun.file(path).stat()).size,
       };
       if (options.include?.(planned) ?? true) files.push(planned);
     }
@@ -463,8 +464,8 @@ async function uploadAsset(
   const type = isVideo(file.file)
     ? "appAssetLibraryVideos"
     : "appAssetLibraryImages";
-  const bytes = await readFile(file.path);
-  if (bytes.length !== file.fileSize) {
+  const { size } = await Bun.file(file.path).stat();
+  if (size !== file.fileSize) {
     throw new InvalidInputError(
       `${file.locale}/${file.file} changed while it was being uploaded.`,
     );
@@ -491,15 +492,7 @@ async function uploadAsset(
       "App Store Connect reserved the file but gave no upload operations.",
     );
   }
-  for (const operation of operations) {
-    const { offset = 0, length = 0 } = operation;
-    if (offset < 0 || length <= 0 || offset + length > bytes.length) {
-      throw new UnexpectedResponseError(
-        "App Store Connect asked for a part outside the file.",
-      );
-    }
-    await client.upload(operation, bytes.subarray(offset, offset + length));
-  }
+  await sendParts(client, file.path, file.fileSize, operations);
   await client.patch(`/v1/${type}/${reserved.data.id}`, {
     data: { type, id: reserved.data.id, attributes: { uploaded: true } },
   });
