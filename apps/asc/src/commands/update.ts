@@ -104,11 +104,12 @@ async function download(
   );
   let received = 0;
   let shown = "";
+  let ended = false;
   const show = () => {
     const text = total
       ? `${megabytes(received)} of ${megabytes(total)} MB (${Math.floor((received / total) * 100)}%)`
       : `${megabytes(received)} MB`;
-    if (!live || text === shown) return;
+    if (!live || ended || text === shown) return;
     shown = text;
     write(`\r\x1b[K${text}`);
   };
@@ -131,7 +132,9 @@ async function download(
       }),
     );
   } finally {
-    // What comes next, an error too, starts on its own line.
+    // What comes next, an error too, starts on its own line. When one download
+    // fails, the others may still be running and must not write after it.
+    ended = true;
     if (shown) write("\n");
   }
 }

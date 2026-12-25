@@ -123,9 +123,9 @@ describe("asc update", () => {
       await update(fetch, "0.45.0", false, { write, live }).catch(() => {});
       return text;
     };
-    /** Two chunks of 1 MB for each file, then an error if it breaks off. */
+    /** Two chunks of 1 MB for each file. */
     const large =
-      (sized: boolean, breaks = false): Fetch =>
+      (sized: boolean): Fetch =>
       async (url, init) => {
         if (!String(url).includes("/download/")) {
           return githubReleases("0.46.0")(url, init);
@@ -134,7 +134,6 @@ describe("asc update", () => {
         const body = new ReadableStream({
           pull(controller) {
             if (sent++ < 2) controller.enqueue(new Uint8Array(1_000_000));
-            else if (breaks) controller.error(new Error("reset"));
             else controller.close();
           },
         });
@@ -148,7 +147,69 @@ describe("asc update", () => {
     expect(live).toStartWith(`${steps}\r\x1b[K1.0 of 6.0 MB (16%)`);
     expect(live).toEndWith("\r\x1b[K6.0 of 6.0 MB (100%)\n");
     expect(await written(true, large(false))).toEndWith("\r\x1b[K6.0 MB\n");
-    expect(await written(true, large(true, true))).toEndWith(" MB (100%)\n");
+  });
+
+  it("ends the count when one download breaks off before the others", async () => {
+    let text = "";
+    const waiting = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    const chunk = new Uint8Array(1_000_000);
+    // asc breaks off after 1 MB, while aso has sent 1 of its 2 MB.
+    const pulls: Record<
+      string,
+      (
+        sent: number,
+        controller: ReadableStreamDefaultController,
+      ) => void | Promise<void>
+    > = {
+      asc: async (sent, controller) => {
+        if (sent === 0) return controller.enqueue(chunk);
+        await waiting.promise;
+        controller.error(new Error("reset"));
+      },
+      aso: async (sent, controller) => {
+        if (sent === 1) {
+          waiting.resolve();
+          await resume.promise;
+        }
+        if (sent < 2) return controller.enqueue(chunk);
+        controller.close();
+        finished.resolve();
+      },
+    };
+    const fetch: Fetch = async (url, init) => {
+      const pull =
+        pulls[String(url).match(/\/(as[co])-darwin-arm64$/)?.[1] ?? ""];
+      if (!pull) {
+        const response = await githubReleases("0.46.0")(url, init);
+        response.headers.set("content-length", "0");
+        return response;
+      }
+      let sent = 0;
+      return new Response(
+        new ReadableStream({ pull: (controller) => pull(sent++, controller) }),
+        { headers: { "content-length": "2000000" } },
+      );
+    };
+    const write = (part: string) => {
+      text += part;
+    };
+
+    await expect(
+      update(fetch, "0.45.0", false, { write, live: true }),
+    ).rejects.toThrow(
+      "The download of asc-darwin-arm64 stopped partway. Nothing was replaced; retry.",
+    );
+    // The error is printed next, on its own line.
+    const atError = text;
+    expect(atError).toMatch(/ of 4\.0 MB \(\d\d%\)\n$/);
+
+    resume.resolve();
+    await finished.promise;
+    await Bun.sleep(0);
+    expect(text).toBe(atError);
+    await expectUntouched();
   });
 
   it("says in plain text what happened", async () => {
