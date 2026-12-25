@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import * as z from "zod";
 import type { AscClient } from "../asc/client.ts";
 import {
@@ -439,7 +438,7 @@ function devicePlatform(value: string | undefined, fallback: string): string {
 async function readDeviceFile(path: string, fallbackPlatform: string) {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await Bun.file(path).text();
   } catch {
     throw new InvalidInputError(`Could not read the --file ${path}.`);
   }

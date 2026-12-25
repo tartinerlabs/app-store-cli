@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import * as z from "zod";
 import {
@@ -107,7 +107,7 @@ async function readJson<T extends z.ZodType>(
 ): Promise<z.output<T> | undefined> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await Bun.file(path).text();
   } catch {
     return undefined;
   }

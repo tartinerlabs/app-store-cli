@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -49,8 +48,13 @@ export const terminalPrompt: LoginPrompt = {
     }
   },
   open(url) {
-    // The URL is printed too, so a browser that does not open is no error.
-    spawn("/usr/bin/open", [url], { stdio: "ignore" }).on("error", () => {});
+    try {
+      Bun.spawn(["/usr/bin/open", url], {
+        stdio: ["ignore", "ignore", "ignore"],
+      });
+    } catch {
+      // The URL is printed too, so a browser that does not open is no error.
+    }
   },
 };
 

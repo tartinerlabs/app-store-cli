@@ -1,5 +1,3 @@
-import { createHash, createHmac } from "node:crypto";
-import { open } from "node:fs/promises";
 import {
   InvalidInputError,
   NetworkError,
@@ -55,11 +53,11 @@ function uriEncode(value: string): string {
 }
 
 function hmac(key: string | Buffer, data: string): Buffer {
-  return createHmac("sha256", key).update(data).digest();
+  return new Bun.CryptoHasher("sha256", key).update(data).digest();
 }
 
 function sha256Hex(data: string): string {
-  return createHash("sha256").update(data).digest("hex");
+  return Bun.CryptoHasher.hash("sha256", data, "hex");
 }
 
 export interface SignInput {
@@ -112,7 +110,7 @@ export function signV4(input: SignInput): string {
     ),
     "aws4_request",
   );
-  const signature = createHmac("sha256", signingKey)
+  const signature = new Bun.CryptoHasher("sha256", signingKey)
     .update(toSign)
     .digest("hex");
   return `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`;
@@ -200,32 +198,28 @@ export function createS3Uploader({
     }
 
     const etags: string[] = [];
-    const handle = await open(file.path, "r");
-    try {
-      for (let offset = 0; offset < file.size; offset += partSize) {
-        const length = Math.min(partSize, file.size - offset);
-        const part = new Uint8Array(length);
-        const { bytesRead } = await handle.read(part, 0, length, offset);
-        if (bytesRead !== length) {
-          throw new InvalidInputError(
-            "The file changed while it was being uploaded.",
-          );
-        }
-        const sent = await s3(
-          "PUT",
-          { partNumber: String(etags.length + 1), uploadId },
-          part,
+    for (let offset = 0; offset < file.size; offset += partSize) {
+      const length = Math.min(partSize, file.size - offset);
+      const part = await Bun.file(file.path)
+        .slice(offset, offset + length)
+        .bytes();
+      if (part.length !== length) {
+        throw new InvalidInputError(
+          "The file changed while it was being uploaded.",
         );
-        const etag = sent.headers.get("etag");
-        if (!etag) {
-          throw new UnexpectedResponseError(
-            "Amazon S3 did not return an ETag for part of the notarization upload.",
-          );
-        }
-        etags.push(etag);
       }
-    } finally {
-      await handle.close();
+      const sent = await s3(
+        "PUT",
+        { partNumber: String(etags.length + 1), uploadId },
+        part,
+      );
+      const etag = sent.headers.get("etag");
+      if (!etag) {
+        throw new UnexpectedResponseError(
+          "Amazon S3 did not return an ETag for part of the notarization upload.",
+        );
+      }
+      etags.push(etag);
     }
 
     const parts = etags

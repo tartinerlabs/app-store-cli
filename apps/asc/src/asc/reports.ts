@@ -1,4 +1,3 @@
-import { gunzipSync } from "node:zlib";
 import { UnexpectedResponseError } from "../utils/errors.ts";
 
 /** One report file's rows, keyed by its header's column names. */
@@ -16,7 +15,7 @@ export function reportText(bytes: Uint8Array): string {
   let raw: Uint8Array = bytes;
   if (gzipped) {
     try {
-      raw = gunzipSync(bytes);
+      raw = Bun.gunzipSync(bytes as Uint8Array<ArrayBuffer>);
     } catch {
       throw new UnexpectedResponseError(
         "App Store Connect returned a report that could not be decompressed.",

@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import * as z from "zod";
 import type {
@@ -477,7 +476,7 @@ async function readImage(path: string) {
   let fileSize: number;
   let checksum: string;
   try {
-    const info = await stat(path);
+    const info = await Bun.file(path).stat();
     if (!info.isFile()) throw new Error("not a file");
     fileSize = info.size;
     checksum = await md5(path);

@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import * as z from "zod";
 import {
@@ -160,7 +159,7 @@ export async function listBackgroundAssets(
 async function readFileInfo(path: string, what: string) {
   let fileSize: number;
   try {
-    const info = await stat(path);
+    const info = await Bun.file(path).stat();
     if (!info.isFile()) throw new Error("not a file");
     fileSize = info.size;
   } catch {

@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import * as z from "zod";
 import type { AscClient, AscResource, UploadOperation } from "../asc/client.ts";
@@ -298,7 +297,7 @@ export async function attachReviewFile(
 ) {
   let fileSize: number;
   try {
-    const info = await stat(input.file);
+    const info = await Bun.file(input.file).stat();
     if (!info.isFile()) throw new Error("not a file");
     fileSize = info.size;
   } catch {

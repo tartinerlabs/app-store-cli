@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import * as z from "zod";
 import type {
@@ -964,7 +963,7 @@ export function uploadImage(kind: GameCenterKind) {
   ) => {
     let bytes: Uint8Array<ArrayBuffer>;
     try {
-      bytes = new Uint8Array(await readFile(input.file));
+      bytes = await Bun.file(input.file).bytes();
     } catch (error) {
       throw new InvalidInputError(`Could not read the --file ${input.file}.`, {
         cause: error,

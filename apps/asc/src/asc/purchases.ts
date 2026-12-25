@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import * as z from "zod";
 import { appIdSchema, idSchema, PLATFORMS } from "../schemas/common.ts";
@@ -481,7 +479,7 @@ export async function uploadReviewScreenshot(
 ) {
   let bytes: Uint8Array<ArrayBuffer>;
   try {
-    bytes = new Uint8Array(await readFile(target.file));
+    bytes = await Bun.file(target.file).bytes();
   } catch {
     throw new NotFoundError(`Could not read the file ${target.file}.`);
   }
@@ -540,7 +538,7 @@ export async function uploadReviewScreenshot(
         id,
         attributes: {
           uploaded: true,
-          sourceFileChecksum: createHash("md5").update(bytes).digest("hex"),
+          sourceFileChecksum: Bun.CryptoHasher.hash("md5", bytes, "hex"),
         },
       },
     });

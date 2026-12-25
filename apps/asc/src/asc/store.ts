@@ -1,19 +1,10 @@
-import { execFile } from "node:child_process";
 import {
   createCipheriv,
   createDecipheriv,
   randomBytes,
   scrypt,
 } from "node:crypto";
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { InvalidInputError, LocalCommandError } from "../utils/errors.ts";
@@ -158,27 +149,30 @@ export function redact(text: string): string {
   return text.replace(/\/\/[^/@\s]+@/g, "//***@");
 }
 
-function git(args: string[], cwd?: string): Promise<string> {
-  return new Promise((resolveOutput, reject) => {
-    execFile(
-      "git",
-      args,
-      {
-        cwd,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-        maxBuffer: 16 * 2 ** 20,
-      },
-      (error, stdout, stderr) => {
-        if (!error) return resolveOutput(stdout);
-        const detail = redact(String(stderr).trim()).slice(0, 300);
-        reject(
-          new LocalCommandError(
-            `git ${args[0]} failed${detail ? `: ${detail}` : "."}`,
-          ),
-        );
-      },
-    );
-  });
+async function git(args: string[], cwd?: string): Promise<string> {
+  let stderr = "";
+  try {
+    const child = Bun.spawn(["git", ...args], {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+      maxBuffer: 16 * 2 ** 20,
+    });
+    const [output, errors, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (code === 0) return output;
+    stderr = errors;
+  } catch {
+    // Git is not installed.
+  }
+  const detail = redact(stderr.trim()).slice(0, 300);
+  throw new LocalCommandError(
+    `git ${args[0]} failed${detail ? `: ${detail}` : "."}`,
+  );
 }
 
 /**
@@ -262,12 +256,11 @@ export async function openGitStore(options: {
       return (await walk(await storePath(root, directory))).sort();
     },
     async read(path) {
-      return readFile(await storePath(root, path));
+      return Bun.file(await storePath(root, path)).bytes();
     },
     async write(path, data) {
-      const absolute = await storePath(root, path);
-      await mkdir(dirname(absolute), { recursive: true });
-      await writeFile(absolute, data);
+      // Creates the directories above it too.
+      await Bun.write(await storePath(root, path), data);
     },
     async remove(path) {
       await rm(await storePath(root, path, true), { force: true });

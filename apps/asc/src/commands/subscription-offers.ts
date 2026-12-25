@@ -1,4 +1,4 @@
-import { open, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import * as z from "zod";
 import type { AscClient, AscResource } from "../asc/client.ts";
 import {
@@ -612,10 +612,12 @@ export async function generateCodes(
     out: input.out,
   };
   // Say now, rather than after Apple has made the codes, that the file is taken.
-  const exists = await stat(input.out).then(
-    () => true,
-    () => false,
-  );
+  const exists = await Bun.file(input.out)
+    .stat()
+    .then(
+      () => true,
+      () => false,
+    );
   if (exists) {
     throw new InvalidInputError(
       `${input.out} already exists; name a new file with --out.`,
