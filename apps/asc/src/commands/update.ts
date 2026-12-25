@@ -1,7 +1,7 @@
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import * as z from "zod";
-import pkg from "../../package.json" with { type: "json" };
+import pkg from "../../../../package.json" with { type: "json" };
 import type { Fetch } from "../asc/client.ts";
 import { LocalCommandError } from "../utils/errors.ts";
 
