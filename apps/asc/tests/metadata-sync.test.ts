@@ -954,6 +954,110 @@ describe("metadata push", () => {
     expect(result.stderr).not.toContain("leave them out");
   });
 
+  it("says what it wrote when it stops partway", async () => {
+    const files = [
+      "en-US/IPHONE_67-01-list.png",
+      "en-US/IPHONE_67-02-home.png",
+    ];
+    await writeListing(
+      {
+        "en-US": { description: "New text.", keywords: "new", name: "Puzzle" },
+        "fr-FR": { description: "Un jeu.", name: "Puzzle" },
+      },
+      undefined,
+      files,
+    );
+    const push = async (
+      refuse: (method: string, path: string, body?: unknown) => boolean,
+    ) => {
+      const { client } = listingClient({
+        placements: ["home.png", "gone.png", "list.png"].map(
+          (fileName, index) => ({
+            id: `P${index}`,
+            group: "IPHONE_67",
+            fileName,
+          }),
+        ),
+      });
+      const refusing =
+        (method: "post" | "patch" | "delete") =>
+        (path: string, body?: unknown) =>
+          refuse(method, path, body)
+            ? Promise.reject(new AscApiError(503, undefined))
+            : (client[method] as (...args: unknown[]) => unknown)(path, body);
+      const result = await run(
+        [
+          "metadata",
+          "push",
+          "123",
+          dir,
+          "--no-url-check",
+          "--ignore-lint",
+          "--sync-screenshots",
+        ],
+        {
+          ...client,
+          post: refusing("post"),
+          patch: refusing("patch"),
+          delete: refusing("delete"),
+        } as AscClient,
+        options,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("[unavailable]");
+      return result.stderr;
+    };
+    const again = "Run the same push again to write the rest";
+    const text =
+      "Already written: copyright; en-US description, keywords; en-US name";
+
+    // Nothing was written, so only Apple's error.
+    const first = await push((_, path) => path === "/v1/appStoreVersions/V1");
+    expect(first).not.toContain("Already written");
+
+    const locale = await push(
+      (method, path) =>
+        method === "post" && path === "/v1/appStoreVersionLocalizations",
+    );
+    expect(locale).toContain(`${text}. ${again}`);
+
+    const appInfo = await push(
+      (method, path) =>
+        method === "post" && path === "/v1/appInfoLocalizations",
+    );
+    expect(appInfo).toContain(
+      `${text}; fr-FR added to the version; fr-FR description. ${again}`,
+    );
+
+    const order = await push(
+      (_, path) => path === "/v1/appAssetLibraryPlacementOrderingRequests",
+    );
+    expect(order).toContain(
+      `fr-FR description; fr-FR name; removed en-US/gone.png. ${again}`,
+    );
+  });
+
+  it("says what it wrote before a file that fails", async () => {
+    await writeListing({ "en-US": {} }, "2026 Example Ltd", [
+      "en-US/IPHONE_67-01-home.png",
+    ]);
+    const { client, post } = listingClient();
+    post.mockImplementation(() =>
+      Promise.reject(new AscApiError(503, undefined)),
+    );
+    const result = await run(
+      ["metadata", "push", "123", dir, "--no-url-check"],
+      client,
+      options,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Stopped at en-US/IPHONE_67-01-home.png");
+    expect(result.stderr).toContain("Already written: copyright.");
+    // The advice to run it again comes once, from the upload.
+    expect(result.stderr.match(/again/g)).toHaveLength(1);
+  });
+
   it("stops on lint errors before reading App Store Connect", async () => {
     await writeListing({ "en-US": { description: "Lorem ipsum dolor." } });
     const { client, get } = listingClient();
