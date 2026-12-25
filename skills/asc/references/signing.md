@@ -61,7 +61,7 @@ asc signing sync --git-url <git-url> --type DISTRIBUTION --profile-type IOS_APP_
 asc signing install --keychain "$HOME/Library/Keychains/example.keychain-db" --create-keychain --cert <files.certificate> --key <files.privateKey> --profile <files.profiles> --dry-run
 ```
 
-- **Make sure this Mac can push** to the repository before the first real run; the dry run only clones. The check above doesn't see branch rules, so the store's branch must also accept direct pushes. If the push fails after Apple made the certificate, its key is lost. Revoke that certificate and sync again.
+- **Make sure this Mac can push** to the repository before the first real run; the dry run only clones. The check above doesn't see branch rules, so the store's branch must also accept direct pushes. If a push fails, do what the error says: revoke a new certificate only if it says that its private key is lost, then sync again.
 - **The passphrase**, `ASC_SIGNING_PASSPHRASE`, is fixed by the first run. No command changes it, and a typo later can leave files under two passphrases with no error.
 - **Name every app and extension.** When a certificate is replaced, only the bundle IDs and the profile type of that run get new profiles. Repeat it for each profile type.
 - **A new development or ad hoc profile needs an enabled device.** With none, `signing sync` refuses before it changes anything, in a dry run too. Register one with `devices register` first.

@@ -843,6 +843,145 @@ describe("signing sync", () => {
     expect(storeFiles(remote)).toEqual(stored);
   }, 30_000);
 
+  it("should refuse an unregistered bundle ID before any write", async () => {
+    for (const stored of [[], certificateFiles("CERT1")]) {
+      const remote = await storeWith(stored);
+      const client = mockClient({
+        get: appleHolding({ CERT1: LATER }),
+        post: appleCreates(),
+        delete: vi.fn(() => Promise.resolve()) as AscClient["delete"],
+      });
+      // The first bundle ID is registered and the second is not.
+      const args = syncArgs(remote, "--bundle-id", "com.example.other");
+      for (const extra of [["--dry-run"], []]) {
+        const events = watchStore();
+        const result = await run([...args, ...extra], client);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(
+          "[not_found] com.example.other is not a registered bundle ID",
+        );
+        expect(events).toEqual(["close"]);
+      }
+      expect(client.post).not.toHaveBeenCalled();
+      expect(client.delete).not.toHaveBeenCalled();
+    }
+  }, 30_000);
+
+  it("should keep the profiles created before one fails", async () => {
+    const widget = "com.example.app.widget";
+    const sync = async (failingSave: number) => {
+      const remote = await storeWith(certificateFiles("CERT1"));
+      const events = watchStore(failingSave);
+      const apple = appleHolding({ CERT1: LATER });
+      const client = mockClient({
+        get: ((path: string, query?: AscQuery) => {
+          if (path === "/v1/bundleIds") {
+            return Promise.resolve({
+              data: ["com.example.app", widget].map((identifier) => ({
+                type: "bundleIds",
+                id: identifier,
+                attributes: { identifier },
+              })),
+            });
+          }
+          if (path === "/v1/profiles") {
+            return Promise.resolve({
+              data: [
+                {
+                  type: "profiles",
+                  id: "OLD",
+                  attributes: { name: `asc IOS_APP_STORE ${widget}` },
+                },
+              ],
+            });
+          }
+          return apple(path, query);
+        }) as AscClient["get"],
+        post: ((_: string, body: { data: { attributes: { name: string } } }) =>
+          body.data.attributes.name.endsWith(".widget")
+            ? Promise.reject(new AscApiError(403, {}))
+            : Promise.resolve(profileResponse)) as AscClient["post"],
+        delete: (() => Promise.resolve()) as AscClient["delete"],
+      });
+      const result = await run(syncArgs(remote, "--bundle-id", widget), client);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("[permission]");
+      expect(result.stderr).toContain("These need a team API key");
+      expect(result.stderr).toContain("(OLD) was already deleted");
+      expect(result.stderr).toContain(
+        `Created profile PROF1 before the one for ${widget} failed`,
+      );
+      expect(events).toEqual(["save Add IOS_APP_STORE profiles", "close"]);
+      return { files: storeFiles(remote), stderr: result.stderr };
+    };
+
+    const saved = await sync(0);
+    expect(saved.stderr).toContain("saved what was created");
+    expect(saved.files).toEqual([
+      ...certificateFiles("CERT1"),
+      profileFile("PROF1"),
+    ]);
+
+    const unsaved = await sync(1);
+    expect(unsaved.stderr).toContain(
+      "the signing store could not be saved (git push failed.)",
+    );
+    expect(unsaved.files).toEqual(certificateFiles("CERT1"));
+  }, 30_000);
+
+  it("should create one profile for a repeated bundle ID", async () => {
+    const client = mockClient({
+      get: appleHolding({ CERT1: LATER }),
+      post: appleCreates(),
+    });
+    const remote = await storeWith(certificateFiles("CERT1"));
+    const result = await run(
+      syncArgs(remote, "--bundle-id", "com.example.app"),
+      client,
+    );
+    expect(JSON.parse(result.stdout).profiles).toHaveLength(1);
+    expect(client.post).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it("should not save a profile file that was not fully written", async () => {
+    const widget = "com.example.app.widget";
+    const remote = await storeWith(certificateFiles("CERT1"));
+    vi.spyOn(storeModule, "openGitStore").mockImplementation(
+      async (options) => {
+        const store = await openGitStore(options);
+        return {
+          ...store,
+          write: async (path, data) => {
+            if (!path.includes(widget)) return store.write(path, data);
+            await store.write(path, data.subarray(0, 4));
+            throw new LocalCommandError("The disk is full.");
+          },
+        };
+      },
+    );
+    const apple = appleHolding({ CERT1: LATER });
+    const client = mockClient({
+      get: ((path: string, query?: AscQuery) =>
+        path === "/v1/bundleIds"
+          ? Promise.resolve({
+              data: ["com.example.app", widget].map((identifier) => ({
+                type: "bundleIds",
+                id: identifier,
+                attributes: { identifier },
+              })),
+            })
+          : apple(path, query)) as AscClient["get"],
+      post: appleCreates(),
+    });
+    const result = await run(syncArgs(remote, "--bundle-id", widget), client);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("The disk is full.");
+    expect(storeFiles(remote)).toEqual([
+      ...certificateFiles("CERT1"),
+      profileFile("PROF1"),
+    ]);
+  }, 30_000);
+
   it("should save a new certificate before it touches any profile", async () => {
     const identifiers = ["com.example.app", "com.example.app.widget"];
     const nameOf = (identifier: string) => `asc IOS_APP_STORE ${identifier}`;
@@ -905,14 +1044,14 @@ describe("signing sync", () => {
       removedFromStore: [profileFile("PROF1")],
     });
     expect(events).toEqual([
-      "post /v1/certificates",
-      "save Add DISTRIBUTION certificate",
       "get /v1/profiles/PROF1",
       "get /v1/bundleIds",
+      "get /v1/bundleIds",
+      "post /v1/certificates",
+      "save Add DISTRIBUTION certificate",
       "get /v1/profiles",
       "delete /v1/profiles/OLD-com.example.app",
       "post /v1/profiles",
-      "get /v1/bundleIds",
       "get /v1/profiles",
       "delete /v1/profiles/OLD-com.example.app.widget",
       "post /v1/profiles",
@@ -945,15 +1084,20 @@ describe("signing sync", () => {
 
     const first = await sync([profileFile("GONE")], 1);
     expect(first.stderr).toContain("Created certificate CERT1 on App Store");
+    expect(first.stderr).toContain("its private key is lost: revoke it");
     expect(first.posts).toEqual(["/v1/certificates"]);
 
     const second = await sync([profileFile("GONE")], 2);
+    // The first save already put the certificate and its key in the store.
+    expect(second.stderr).toContain("Created profile PROF1 on App Store");
     expect(second.stderr).toContain(
-      "Created certificate CERT1, profile PROF1 on App Store",
+      "The new certificate CERT1 and its private key are already in the store: do not revoke it.",
     );
+    expect(second.stderr).not.toContain("lost");
 
     const profile = await sync(certificateFiles("CERT1"), 1);
     expect(profile.stderr).toContain("Created profile PROF1 on App Store");
+    expect(profile.stderr).not.toContain("certificate");
     expect(profile.posts).toEqual(["/v1/profiles"]);
   }, 30_000);
 
