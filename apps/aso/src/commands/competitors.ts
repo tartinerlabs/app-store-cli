@@ -1,4 +1,3 @@
-import { readFile, writeFile } from "node:fs/promises";
 import * as z from "zod";
 import {
   type AppStoreClient,
@@ -58,7 +57,7 @@ function isSnapshot(value: unknown): value is Snapshot {
 async function readSnapshot(path: string): Promise<Snapshot | undefined> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await Bun.file(path).text();
   } catch (error) {
     if ((error as { code?: string }).code === "ENOENT") return undefined;
     throw error;
@@ -124,9 +123,10 @@ export async function diffCompetitors(
   });
 
   const takenAt = new Date(now()).toISOString();
-  await writeFile(
+  await Bun.write(
     input.snapshot,
     `${JSON.stringify({ takenAt, country: input.country, apps: listings } satisfies Snapshot, null, 2)}\n`,
+    { createPath: false },
   );
   return {
     country: input.country,

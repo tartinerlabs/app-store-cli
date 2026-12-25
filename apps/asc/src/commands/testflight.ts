@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import * as z from "zod";
 import {
   type AscClient,
@@ -825,7 +825,7 @@ const CSV_COLUMNS = {
 async function readTesterCsv(path: string): Promise<ImportRow[]> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await Bun.file(path).text();
   } catch {
     throw new InvalidInputError(`Could not read the --file ${path}.`);
   }

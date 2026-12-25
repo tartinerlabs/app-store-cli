@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { Command } from "commander";
 import * as z from "zod";
 import type { AscClient, Fetch } from "../asc/client.ts";
@@ -45,7 +44,7 @@ export async function readBody(
     );
   }
   try {
-    return await readFile(options.bodyFile, "utf8");
+    return await Bun.file(options.bodyFile).text();
   } catch {
     return command.error(
       `[invalid_input] Could not read the --body-file ${options.bodyFile}.`,

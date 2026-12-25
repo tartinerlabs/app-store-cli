@@ -1,6 +1,3 @@
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import * as z from "zod";
 import { type AscClient, NOTARY_API } from "../asc/client.ts";
@@ -112,7 +109,7 @@ async function readSoftware(path: string) {
   }
   let size: number;
   try {
-    const info = await stat(path);
+    const info = await Bun.file(path).stat();
     if (!info.isFile()) throw new Error("not a file");
     size = info.size;
   } catch {
@@ -124,8 +121,8 @@ async function readSoftware(path: string) {
 
 /** The file's SHA-256, read as a stream so a large file is never held in memory. */
 async function sha256(path: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
   return hash.digest("hex");
 }
 

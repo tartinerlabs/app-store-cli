@@ -7,7 +7,7 @@ import {
 } from "../src/asc/client.ts";
 import { parseReport, reportText } from "../src/asc/reports.ts";
 import type { AscClientProvider } from "../src/cli.ts";
-import { AscApiError } from "../src/utils/errors.ts";
+import { AscApiError, UnexpectedResponseError } from "../src/utils/errors.ts";
 import { generateP256Pem } from "./helpers.ts";
 import { runCli as run } from "./team-harness.ts";
 
@@ -53,6 +53,25 @@ describe("report parsing", () => {
   it("should decompress gzip and pass plain text through", () => {
     expect(reportText(gzip("a\tb\tc\n"))).toBe("a\tb\tc\n");
     expect(reportText(new TextEncoder().encode("plain"))).toBe("plain");
+  });
+
+  it("should refuse a damaged gzip instead of returning part of it", () => {
+    const whole = gzip(SALES);
+    const corrupt = whole.slice();
+    // The checksum is the first four of the last eight bytes.
+    corrupt[corrupt.length - 8]! ^= 1;
+    const damaged = {
+      "cut in the data": whole.slice(0, whole.length >> 1),
+      "cut in the checksum": whole.slice(0, -6),
+      "cut in a second part": Uint8Array.from([
+        ...whole,
+        ...whole.slice(0, -20),
+      ]),
+      "wrong checksum": corrupt,
+    };
+    for (const [how, bytes] of Object.entries(damaged)) {
+      expect(() => reportText(bytes), how).toThrow(UnexpectedResponseError);
+    }
   });
 
   it("should skip blank lines, repeated headers and Total_ lines, and pad short rows", () => {

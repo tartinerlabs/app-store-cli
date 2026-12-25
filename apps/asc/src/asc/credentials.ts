@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { type AscKey, keySchema } from "../schemas/common.ts";
 import { CredentialsError } from "../utils/errors.ts";
 
@@ -62,11 +61,13 @@ export async function readCredentials(
       "No App Store Connect private key. Run asc login with no ASC_* key variables set, pass --private-key with the path to the .p8 file, or set ASC_PRIVATE_KEY_PATH.",
     );
   }
-  const privateKey = await readFile(path, "utf8").catch(() => {
-    throw new CredentialsError(
-      `The private key file could not be read: ${path}`,
-    );
-  });
+  const privateKey = await Bun.file(path)
+    .text()
+    .catch(() => {
+      throw new CredentialsError(
+        `The private key file could not be read: ${path}`,
+      );
+    });
   const parsed = keySchema.safeParse({
     keyId,
     issuerId: options.issuerId ?? env.ASC_ISSUER_ID,

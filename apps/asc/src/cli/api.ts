@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { Argument, Command } from "commander";
 import { API_METHODS, apiGet, apiInput, apiWrite } from "../commands/api.ts";
 import type { CliContext } from "./context.ts";
@@ -45,7 +44,7 @@ export function registerApi(
           body =
             options.body === "-"
               ? await readStdin()
-              : await readFile(options.body, "utf8");
+              : await Bun.file(options.body).text();
         } catch {
           return command.error(
             `[invalid_input] Could not read the --body ${options.body}.`,

@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import * as z from "zod";
 import type { AscClient, AscResource, UploadOperation } from "../asc/client.ts";
@@ -93,7 +92,7 @@ async function readBinary(path: string, platform?: (typeof PLATFORMS)[number]) {
   }
   let fileSize: number;
   try {
-    const info = await stat(path);
+    const info = await Bun.file(path).stat();
     if (!info.isFile()) throw new Error("not a file");
     fileSize = info.size;
   } catch {

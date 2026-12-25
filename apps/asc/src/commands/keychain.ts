@@ -1,4 +1,4 @@
-import { access, copyFile, mkdir, readFile } from "node:fs/promises";
+import { access, copyFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import * as z from "zod";
@@ -71,7 +71,7 @@ async function searchList(): Promise<string[]> {
 async function readProfile(path: string) {
   let text: string;
   try {
-    text = (await readFile(path)).toString("latin1");
+    text = Buffer.from(await Bun.file(path).bytes()).toString("latin1");
   } catch {
     throw new InvalidInputError(`Could not read the profile ${path}.`);
   }
@@ -140,10 +140,13 @@ export async function installSigning(
     );
   }
   if (key) {
-    const head = await readFile(key, "utf8").then(
-      (text) => text.slice(0, 64),
-      () => undefined,
-    );
+    const head = await Bun.file(key)
+      .bytes()
+      .then(
+        // Not text(), which hides a byte order mark that `security` would trip over.
+        (bytes) => Buffer.from(bytes.subarray(0, 64)).toString("latin1"),
+        () => undefined,
+      );
     if (head === undefined) {
       throw new InvalidInputError(
         `Could not read the private key ${input.key}.`,

@@ -1,4 +1,4 @@
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import * as z from "zod";
 import {
@@ -108,7 +108,7 @@ async function writeNew(path: string, contents: string | Uint8Array) {
 async function readText(path: string, option: string): Promise<string> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await Bun.file(path).text();
   } catch {
     throw new InvalidInputError(`Could not read the ${option} file ${path}.`);
   }

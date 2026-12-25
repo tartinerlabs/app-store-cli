@@ -685,6 +685,7 @@ async function writeOutputs(
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const save = async (name: string, data: Uint8Array) => {
     const path = join(directory, name);
+    // Not Bun.write: in Bun 1.5.0 it ignores `mode`, so others could read the file until chmod.
     await writeFile(path, data, { mode: 0o600 });
     await chmod(path, 0o600);
     return path;
