@@ -26,7 +26,6 @@ bun run build                              # apps/asc/dist/asc and apps/aso/dist
 - release-please (`release-please-config.json`) keeps a release pull request open with the next version, from the commits since the last release: `fix` raises the patch, `feat` and breaking changes the minor, other types nothing. To release, merge it. `.github/workflows/release.yml` then tags a draft release, tests and builds both tools for Apple silicon, attaches them with `SHA256SUMS` and publishes it. If that build fails, re-run the failed job. `install.sh` and `asc update` (`src/commands/update.ts`) download those asset names, so change them together.
 - The version is in the root `package.json`, `plugin.json`, `.claude-plugin/plugin.json` and `.release-please-manifest.json`. Do not change it by hand. The apps have none of their own and read the root one, because release-please cannot update `bun.lock`.
 - After changing a `package.json`, run `bun install` and commit `bun.lock` too: CI fails on a stale one.
-- `greptile.json` keeps Greptile from reviewing the release pull requests, which `github-actions[bot]` opens.
 - `asc update` and the update notice (`src/commands/update-check.ts`) only work in a release binary. A build at `apps/asc/dist/asc`, or a link to it, refuses to update and shows no notice.
 
 ## How `asc` works
