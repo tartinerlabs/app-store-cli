@@ -27,6 +27,7 @@ import {
   NotEditableError,
   NotFoundError,
   UnexpectedResponseError,
+  UploadIncompleteError,
 } from "../utils/errors.ts";
 import {
   type LintDependencies,
@@ -823,11 +824,18 @@ async function writeAppInfoLocalization(
   }
 }
 
-/** Writes the copyright and each locale's fields; returns the created version localizations' ids by locale. */
+const fieldNames = (changes: FieldChange[]) =>
+  changes.map(({ field }) => field).join(", ");
+
+/**
+ * Writes the copyright and each locale's fields, adding each to `written`
+ * once Apple took it; returns the created version localizations' ids by locale.
+ */
 async function writeText(
   client: AscClient,
   { versionId, appInfoId }: { versionId: string; appInfoId: string },
   { copyright, locales, media }: PushChanges,
+  written: string[],
 ) {
   if (copyright) {
     await client.patch(`/v1/appStoreVersions/${versionId}`, {
@@ -837,6 +845,7 @@ async function writeText(
         attributes: { copyright: copyright.to },
       },
     });
+    written.push("copyright");
   }
   const createdIds = new Map<string, string>();
   for (const item of locales) {
@@ -846,8 +855,17 @@ async function writeText(
       item,
       media.adding.some((file) => file.locale === item.locale),
     );
-    if (createdId !== undefined) createdIds.set(item.locale, createdId);
+    if (createdId !== undefined) {
+      createdIds.set(item.locale, createdId);
+      written.push(`${item.locale} added to the version`);
+    }
+    if (item.version.length > 0) {
+      written.push(`${item.locale} ${fieldNames(item.version)}`);
+    }
     await writeAppInfoLocalization(client, appInfoId, item);
+    if (item.appInfo.length > 0) {
+      written.push(`${item.locale} ${fieldNames(item.appInfo)}`);
+    }
   }
   return createdIds;
 }
@@ -857,6 +875,7 @@ async function writeOrder(
   client: AscClient,
   { locales, reorders }: PushChanges,
   placementIds: Map<string, string>,
+  written: string[],
 ) {
   for (const { locale, placementGroup, order } of reorders) {
     // Only a localization that was already there has placements to reorder.
@@ -869,19 +888,22 @@ async function writeOrder(
       placementGroup,
       order.map((file) => placementIds.get(`${locale}/${file}`) ?? ""),
     );
+    written.push(`order of ${locale} ${placementGroup}`);
   }
 }
 
-/** Removes, uploads and reorders screenshots and previews; returns the uploaded files. */
+/** Removes, uploads and reorders screenshots and previews, adding each step to `written`; returns the uploaded files. */
 async function writeMedia(
   client: AscClient,
   { appId, target }: { appId: string; target: UploadTarget },
   changes: PushChanges,
   createdIds: Map<string, string>,
+  written: string[],
 ) {
   const { matched, adding, removing } = changes.media;
-  for (const { id } of removing) {
+  for (const { id, locale, fileName } of removing) {
     await client.delete(`/v1/appAssetLibraryPlacements/${id}`);
+    written.push(`removed ${locale}/${fileName ?? id}`);
   }
   const files = adding.map((file) => ({
     ...file,
@@ -893,6 +915,7 @@ async function writeMedia(
           rerunSkipsPlaced: true,
         })
       : [];
+  written.push(...uploaded.map(({ locale, file }) => `${locale}/${file}`));
   const placementIds = new Map([
     ...matched,
     ...uploaded.map(
@@ -900,8 +923,40 @@ async function writeMedia(
         [`${locale}/${file}`, placementId] as [string, string],
     ),
   ]);
-  await writeOrder(client, changes, placementIds);
+  await writeOrder(client, changes, placementIds, written);
   return uploaded;
+}
+
+/** Writes the text, then the media; if a request fails after another was taken, says what was written. */
+async function writeChanges(
+  client: AscClient,
+  ids: { appId: string; versionId: string; appInfoId: string },
+  target: UploadTarget,
+  changes: PushChanges,
+) {
+  const written: string[] = [];
+  try {
+    const createdIds = await writeText(client, ids, changes, written);
+    const uploaded = await writeMedia(
+      client,
+      { appId: ids.appId, target },
+      changes,
+      createdIds,
+      written,
+    );
+    return { createdIds, uploaded };
+  } catch (error) {
+    if (written.length === 0) throw error;
+    // placeFiles already says to run the command again.
+    const advice =
+      error instanceof UploadIncompleteError
+        ? ""
+        : " Run the same push again to write the rest; it skips what is already there.";
+    throw new UploadIncompleteError(
+      `The push stopped partway. Already written: ${written.join("; ")}.${advice}`,
+      { cause: error },
+    );
+  }
 }
 
 /**
@@ -971,16 +1026,11 @@ export async function pushMetadata(
     };
   }
 
-  const createdIds = await writeText(
+  const { createdIds, uploaded } = await writeChanges(
     client,
-    { versionId: version.id, appInfoId: appInfo.id },
+    { appId: input.appId, versionId: version.id, appInfoId: appInfo.id },
+    target,
     pending,
-  );
-  const uploaded = await writeMedia(
-    client,
-    { appId: input.appId, target },
-    pending,
-    createdIds,
   );
   return {
     dryRun: false,
