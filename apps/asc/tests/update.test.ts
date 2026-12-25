@@ -16,6 +16,7 @@ import {
   describeUpdate,
   updateInput,
   installDirectory,
+  type UpdateProgress,
   updateRelease,
 } from "../src/commands/update.ts";
 import { CredentialsError } from "../src/utils/errors.ts";
@@ -35,8 +36,12 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-const update = (fetch: Fetch, current = "0.45.0", dryRun = false) =>
-  updateRelease({ dryRun }, fetch, directory, current);
+const update = (
+  fetch: Fetch,
+  current = "0.45.0",
+  dryRun = false,
+  progress: UpdateProgress = { write: () => {}, live: false },
+) => updateRelease({ dryRun }, fetch, progress, directory, current);
 
 async function expectUntouched() {
   expect((await readdir(directory)).sort()).toEqual(["asc", "aso"]);
@@ -105,6 +110,45 @@ describe("asc update", () => {
       update(async () => new Response(null, { status: 503 })),
     ).rejects.toThrow("HTTP 503");
     await expectUntouched();
+  });
+
+  it("says what it is doing, with a live count only in a terminal", async () => {
+    const steps =
+      "Checking for the latest release...\nDownloading asc and aso 0.46.0...\n";
+    const written = async (live: boolean, fetch: Fetch) => {
+      let text = "";
+      const write = (part: string) => {
+        text += part;
+      };
+      await update(fetch, "0.45.0", false, { write, live }).catch(() => {});
+      return text;
+    };
+    /** Two chunks of 1 MB for each file, then an error if it breaks off. */
+    const large =
+      (sized: boolean, breaks = false): Fetch =>
+      async (url, init) => {
+        if (!String(url).includes("/download/")) {
+          return githubReleases("0.46.0")(url, init);
+        }
+        let sent = 0;
+        const body = new ReadableStream({
+          pull(controller) {
+            if (sent++ < 2) controller.enqueue(new Uint8Array(1_000_000));
+            else if (breaks) controller.error(new Error("reset"));
+            else controller.close();
+          },
+        });
+        return new Response(body, {
+          headers: sized ? { "content-length": "2000000" } : {},
+        });
+      };
+
+    expect(await written(false, large(true))).toBe(steps);
+    const live = await written(true, large(true));
+    expect(live).toStartWith(`${steps}\r\x1b[K1.0 of 6.0 MB (16%)`);
+    expect(live).toEndWith("\r\x1b[K6.0 of 6.0 MB (100%)\n");
+    expect(await written(true, large(false))).toEndWith("\r\x1b[K6.0 MB\n");
+    expect(await written(true, large(true, true))).toEndWith(" MB (100%)\n");
   });
 
   it("says in plain text what happened", async () => {

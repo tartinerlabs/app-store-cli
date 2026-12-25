@@ -66,27 +66,73 @@ export function isNewer(version: string, current: string): boolean {
   return Bun.semver.order(version, current) > 0;
 }
 
+/** Where `asc update` says what it is doing; `live` rewrites one line, for a terminal. */
+export type UpdateProgress = { write: (text: string) => void; live: boolean };
+
+const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+
+/** Downloads the files at the same time, showing how much of them has arrived. */
 async function download(
   fetch: Fetch,
   version: string,
-  asset: string,
-): Promise<Uint8Array> {
-  const response = await request(
-    fetch,
-    `${RELEASES}/download/v${version}/${asset}`,
-    { signal: AbortSignal.timeout(300_000) },
+  assets: string[],
+  { write, live }: UpdateProgress,
+): Promise<Uint8Array[]> {
+  const signal = AbortSignal.timeout(300_000);
+  write(`Downloading asc and aso ${version}...\n`);
+  // Every response first, so that the total is known before the first count.
+  const responses = await Promise.all(
+    assets.map(async (asset) => {
+      const response = await request(
+        fetch,
+        `${RELEASES}/download/v${version}/${asset}`,
+        { signal },
+      );
+      if (!response.ok) {
+        throw new LocalCommandError(
+          `Could not download ${asset} of v${version} (HTTP ${response.status}). Nothing was replaced.`,
+        );
+      }
+      return { asset, response };
+    }),
   );
-  if (!response.ok) {
-    throw new LocalCommandError(
-      `Could not download ${asset} of v${version} (HTTP ${response.status}). Nothing was replaced.`,
-    );
-  }
+  // NaN when a response does not give its size: then only what has arrived is shown.
+  const total = responses.reduce(
+    (sum, { response }) =>
+      sum + Number(response.headers.get("content-length") ?? Number.NaN),
+    0,
+  );
+  let received = 0;
+  let shown = "";
+  const show = () => {
+    const text = total
+      ? `${megabytes(received)} of ${megabytes(total)} MB (${Math.floor((received / total) * 100)}%)`
+      : `${megabytes(received)} MB`;
+    if (!live || text === shown) return;
+    shown = text;
+    write(`\r\x1b[K${text}`);
+  };
   try {
-    return new Uint8Array(await response.arrayBuffer());
-  } catch {
-    throw new LocalCommandError(
-      `The download of ${asset} stopped partway. Nothing was replaced; retry.`,
+    return await Promise.all(
+      responses.map(async ({ asset, response }) => {
+        const chunks: Uint8Array[] = [];
+        try {
+          for await (const chunk of response.body ?? []) {
+            chunks.push(chunk);
+            received += chunk.byteLength;
+            show();
+          }
+        } catch {
+          throw new LocalCommandError(
+            `The download of ${asset} stopped partway. Nothing was replaced; retry.`,
+          );
+        }
+        return Buffer.concat(chunks);
+      }),
     );
+  } finally {
+    // What comes next, an error too, starts on its own line.
+    if (shown) write("\n");
   }
 }
 
@@ -96,6 +142,7 @@ export const updateInput = z.object({ dryRun: z.boolean().default(false) });
 export async function updateRelease(
   input: z.output<typeof updateInput>,
   fetch: Fetch,
+  progress: UpdateProgress,
   directory: string | undefined = installDirectory(),
   current: string = pkg.version,
 ) {
@@ -104,6 +151,7 @@ export async function updateRelease(
       `asc update replaces an asc installed from a release, on a Mac with Apple silicon. This one was built from source: update it with git pull, bun install and bun run build, or install a release from ${RELEASES}.`,
     );
   }
+  progress.write("Checking for the latest release...\n");
   const latest = await latestVersion(fetch);
   const about = { current, latest: latest ?? null, directory };
   if (!latest || !isNewer(latest, current)) {
@@ -118,10 +166,11 @@ export async function updateRelease(
   const updated = files.map(({ path }) => path);
   if (input.dryRun) return { dryRun: true, ...about, updated };
 
-  const [sums, ...contents] = await Promise.all(
-    ["SHA256SUMS", ...files.map(({ asset }) => asset)].map((asset) =>
-      download(fetch, latest, asset),
-    ),
+  const [sums, ...contents] = await download(
+    fetch,
+    latest,
+    ["SHA256SUMS", ...files.map(({ asset }) => asset)],
+    progress,
   );
   const lines = new TextDecoder().decode(sums).split("\n");
   for (const [index, { asset }] of files.entries()) {

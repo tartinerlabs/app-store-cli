@@ -13,6 +13,7 @@ import {
   type AscClientProvider,
   createContext,
   type ProgramOptions,
+  stderr,
 } from "./cli/context.ts";
 import { registerCustomPages } from "./cli/custom-pages.ts";
 import { registerEvents } from "./cli/events.ts";
@@ -132,7 +133,11 @@ export function createProgram(
         command,
         updateInput,
         options,
-        (input) => updateRelease(input, fetchUrl),
+        (input) =>
+          updateRelease(input, fetchUrl, {
+            write: stderr(command),
+            live: process.stderr.isTTY,
+          }),
         describeUpdate,
       );
     });
