@@ -28,7 +28,7 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     # Apple silicon, so that the binaries are signed (ad hoc) and can be run here.
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-latest
     timeout-minutes: 10
     permissions:
       contents: write # attach the binaries and publish the release
