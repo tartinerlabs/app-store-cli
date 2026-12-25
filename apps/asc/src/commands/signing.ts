@@ -11,6 +11,7 @@ import {
 } from "../asc/store.ts";
 import {
   AscApiError,
+  classifyError,
   InvalidInputError,
   NotFoundError,
   UploadIncompleteError,
@@ -420,7 +421,14 @@ async function createStoredProfile(
   });
   const content = issued.content();
   const path = `${directory}/${issued.profile.id}.mobileprovision.enc`;
-  await store.write(path, await encryptFile(passphrase, path, content));
+  try {
+    await store.write(path, await encryptFile(passphrase, path, content));
+  } catch (error) {
+    // The profiles created before this one may still be saved: leave no
+    // incomplete file among them.
+    await store.remove(path);
+    throw error;
+  }
   const profile: ProfileState = {
     identifier,
     type,
@@ -447,7 +455,8 @@ async function planProfiles(
   const planned: PlannedProfile[] = [];
   const removed: string[] = [];
   let devices: string[] | undefined;
-  for (const identifier of input.bundleId ?? []) {
+  // A repeated one would delete the profile just created for the first.
+  for (const identifier of new Set(input.bundleId)) {
     const type = input.profileType as string;
     const name = `asc ${type} ${identifier}`;
     const directory = `profiles/${type}/${identifier}`;
@@ -503,14 +512,16 @@ async function createProfiles(
     } catch (error) {
       const created = createdProfiles(profiles.map(({ profile }) => profile));
       if (created.length === 0) throw error;
-      const saved = await access.store
+      const outcome = await access.store
         .save(`Add ${item.request.type} profiles`)
         .then(
-          () => true,
-          () => false,
+          () =>
+            "and saved what was created in the signing store; run signing sync again to create the rest.",
+          (saveError) =>
+            `but the signing store could not be saved (${classifyError(saveError).message}); run signing sync again, which replaces what was created.`,
         );
       throw new UploadIncompleteError(
-        `Created ${created.join(", ")} before the one for ${item.request.identifier} failed, ${saved ? "and saved what was created in the signing store; run signing sync again to create the rest." : "but the signing store could not be saved; run signing sync again, which replaces what was created."}`,
+        `Created ${created.join(", ")} before the one for ${item.request.identifier} failed, ${outcome}`,
         { cause: error },
       );
     }

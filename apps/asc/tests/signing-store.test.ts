@@ -923,8 +923,63 @@ describe("signing sync", () => {
     ]);
 
     const unsaved = await sync(1);
-    expect(unsaved.stderr).toContain("the signing store could not be saved");
+    expect(unsaved.stderr).toContain(
+      "the signing store could not be saved (git push failed.)",
+    );
     expect(unsaved.files).toEqual(certificateFiles("CERT1"));
+  }, 30_000);
+
+  it("should create one profile for a repeated bundle ID", async () => {
+    const client = mockClient({
+      get: appleHolding({ CERT1: LATER }),
+      post: appleCreates(),
+    });
+    const remote = await storeWith(certificateFiles("CERT1"));
+    const result = await run(
+      syncArgs(remote, "--bundle-id", "com.example.app"),
+      client,
+    );
+    expect(JSON.parse(result.stdout).profiles).toHaveLength(1);
+    expect(client.post).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it("should not save a profile file that was not fully written", async () => {
+    const widget = "com.example.app.widget";
+    const remote = await storeWith(certificateFiles("CERT1"));
+    vi.spyOn(storeModule, "openGitStore").mockImplementation(
+      async (options) => {
+        const store = await openGitStore(options);
+        return {
+          ...store,
+          write: async (path, data) => {
+            if (!path.includes(widget)) return store.write(path, data);
+            await store.write(path, data.subarray(0, 4));
+            throw new LocalCommandError("The disk is full.");
+          },
+        };
+      },
+    );
+    const apple = appleHolding({ CERT1: LATER });
+    const client = mockClient({
+      get: ((path: string, query?: AscQuery) =>
+        path === "/v1/bundleIds"
+          ? Promise.resolve({
+              data: ["com.example.app", widget].map((identifier) => ({
+                type: "bundleIds",
+                id: identifier,
+                attributes: { identifier },
+              })),
+            })
+          : apple(path, query)) as AscClient["get"],
+      post: appleCreates(),
+    });
+    const result = await run(syncArgs(remote, "--bundle-id", widget), client);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("The disk is full.");
+    expect(storeFiles(remote)).toEqual([
+      ...certificateFiles("CERT1"),
+      profileFile("PROF1"),
+    ]);
   }, 30_000);
 
   it("should save a new certificate before it touches any profile", async () => {
