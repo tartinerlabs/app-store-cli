@@ -160,8 +160,8 @@ export async function readFolder(dir: string) {
   return { copyright: version?.copyright, locales };
 }
 
-/** The app info `metadata push` writes to: the one being prepared or rejected, else the live one. */
-export async function pickAppInfo(client: AscClient, appId: string) {
+/** The app info being prepared or rejected, else the live one, if the app has any. */
+async function findAppInfo(client: AscClient, appId: string) {
   const response = await client.get<AscDocument<{ state?: string }>>(
     `/v1/apps/${appId}/appInfos`,
     { "fields[appInfos]": ["state"], limit: 200 },
@@ -170,10 +170,16 @@ export async function pickAppInfo(client: AscClient, appId: string) {
     response.data.find(({ attributes }) =>
       APP_INFO_EDITABLE_STATES.has(attributes?.state ?? ""),
     ) ?? response.data[0];
+  return appInfo && { id: appInfo.id, state: appInfo.attributes?.state };
+}
+
+/** The app info `metadata push` writes to; refuses an app that has none. */
+export async function pickAppInfo(client: AscClient, appId: string) {
+  const appInfo = await findAppInfo(client, appId);
   if (!appInfo) {
     throw new NotFoundError(`App ${appId} has no app info.`);
   }
-  return { id: appInfo.id, state: appInfo.attributes?.state };
+  return appInfo;
 }
 
 /** The version given, or the platform's version being prepared or rejected, else its live one. */
@@ -221,11 +227,11 @@ interface RemoteLocale {
   fields: Partial<Record<Field, string | null>>;
 }
 
-/** A version's and an app info's localizations merged by locale, and the version's copyright. */
+/** A version's and an app info's localizations, if it is given, merged by locale, and the version's copyright. */
 export async function readListing(
   client: AscClient,
   versionId: string,
-  appInfoId: string,
+  appInfoId: string | undefined,
 ) {
   const { data: version } = await client.get<{
     data: AscResource<{ copyright?: string | null }>;
@@ -240,14 +246,16 @@ export async function readListing(
     "fields[appStoreVersionLocalizations]": ["locale", ...VERSION_FIELDS],
     limit: 200,
   });
-  const appInfoLocalizations = await client.get<
-    AscDocument<
-      { locale?: string } & Partial<Record<AppInfoField, string | null>>
-    >
-  >(`/v1/appInfos/${appInfoId}/appInfoLocalizations`, {
-    "fields[appInfoLocalizations]": ["locale", ...APP_INFO_FIELDS],
-    limit: 200,
-  });
+  const appInfoLocalizations = appInfoId
+    ? await client.get<
+        AscDocument<
+          { locale?: string } & Partial<Record<AppInfoField, string | null>>
+        >
+      >(`/v1/appInfos/${appInfoId}/appInfoLocalizations`, {
+        "fields[appInfoLocalizations]": ["locale", ...APP_INFO_FIELDS],
+        limit: 200,
+      })
+    : { data: [] };
   const locales = new Map<string, RemoteLocale>();
   const entry = (locale: string) => {
     const existing = locales.get(locale) ?? { locale, fields: {} };
@@ -1083,12 +1091,14 @@ export async function versionAppId(client: AscClient, versionId: string) {
 
 /**
  * Lints a version's listing in every locale (with its app info and in-app
- * purchase names), or a folder from `metadata pull`.
+ * purchase names), or a folder from `metadata pull`. An app without app info
+ * is refused, unless `appInfoOptional` leaves its fields out.
  */
 export async function lintMetadata(
   client: AscClient | undefined,
   input: z.output<typeof lintInput>,
   dependencies: LintDependencies,
+  { appInfoOptional = false } = {},
 ) {
   let listing: Listing;
   let source: Record<string, string>;
@@ -1101,8 +1111,10 @@ export async function lintMetadata(
       throw new InvalidInputError("Give a version id or --dir <folder>.");
     }
     const appId = await versionAppId(client, input.versionId);
-    const appInfo = await pickAppInfo(client, appId);
-    const remote = await readListing(client, input.versionId, appInfo.id);
+    const appInfo = appInfoOptional
+      ? await findAppInfo(client, appId)
+      : await pickAppInfo(client, appId);
+    const remote = await readListing(client, input.versionId, appInfo?.id);
     const iaps = await client.get<AscDocument<{ name?: string }>>(
       `/v1/apps/${appId}/inAppPurchasesV2`,
       { "fields[inAppPurchases]": ["name"], limit: 200 },
@@ -1115,7 +1127,10 @@ export async function lintMetadata(
         name: attributes?.name,
       })),
     };
-    source = { versionId: input.versionId, appInfoId: appInfo.id };
+    source = {
+      versionId: input.versionId,
+      ...(appInfo && { appInfoId: appInfo.id }),
+    };
   }
   return { ...source, ...(await lintListing(listing, input, dependencies)) };
 }

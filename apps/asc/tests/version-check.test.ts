@@ -287,6 +287,37 @@ describe("versions check", () => {
     expect(client.patch).not.toHaveBeenCalled();
   });
 
+  it("reports an app without app info and still lints the version", async () => {
+    const client = checkClient({
+      localization: {
+        locale: "en-US",
+        description: "Lorem ipsum",
+        keywords: "app",
+        supportUrl: "https://example.com/help",
+        whatsNew: "Fixes",
+      },
+      answers: { "/v1/apps/123/appInfos": () => page([]) },
+    });
+    const result = await run(["versions", "check", "V1"], client);
+    expect(result.exitCode).toBe(1);
+    const report = result.json();
+    expect(report.ready).toBe(false);
+    expect(report.blocking).toContain("appInfo: the app has no app info.");
+    expect(report.checks).toMatchObject({
+      appInfo: { status: "fail", appInfoId: null },
+      pricing: { status: "pass" },
+      metadataLint: { status: "fail" },
+    });
+    expect(report.blocking.join("\n")).toContain(
+      "metadataLint: en-US description:",
+    );
+
+    // On its own, the lint still needs the app info.
+    const lint = await run(["metadata", "lint", "V1"], client);
+    expect(lint.exitCode).toBe(1);
+    expect(lint.stderr).toContain("[not_found] App 123 has no app info.");
+  });
+
   it("lists every problem and exits 1", async () => {
     const client = checkClient({
       build: {

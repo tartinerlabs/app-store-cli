@@ -443,6 +443,8 @@ async function checkMetadataLint(
     client,
     { versionId, rules: [], checkUrls },
     dependencies,
+    // The app info check reports a missing one.
+    { appInfoOptional: true },
   );
   const describe = (finding: Finding) =>
     `${finding.locale ? `${finding.locale} ` : ""}${finding.field}: ${finding.message}`;
