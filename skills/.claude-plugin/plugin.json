@@ -10,7 +10,7 @@
   "homepage": "https://github.com/tartinerlabs/app-store-cli",
   "repository": "https://github.com/tartinerlabs/app-store-cli",
   "license": "MIT",
-  "skills": ["./asc", "./aso"],
+  "skills": "./",
   "keywords": [
     "app-store-connect",
     "app-store-optimisation",

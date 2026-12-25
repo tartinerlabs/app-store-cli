@@ -12,7 +12,7 @@ describe("agent plugin", () => {
     const { $schema, ...portable } = read("plugin.json");
     expect($schema).toBeString();
     const { skills, ...claude } = read("skills/.claude-plugin/plugin.json");
-    expect(skills).toEqual(["./asc", "./aso"]);
+    expect(skills).toBe("./");
     expect(portable).toEqual(claude);
     expect(portable.version).toBe(read("package.json").version);
   });
