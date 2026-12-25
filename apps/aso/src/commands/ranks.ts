@@ -1,4 +1,4 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 import * as z from "zod";
 import { type AppStoreClient, MAX_RESULTS } from "../appstore/client.ts";
 import {
@@ -50,7 +50,7 @@ async function previousRanks(
 ): Promise<Map<string, number | null>> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await Bun.file(path).text();
   } catch (error) {
     if ((error as { code?: string }).code === "ENOENT") return new Map();
     throw error;
