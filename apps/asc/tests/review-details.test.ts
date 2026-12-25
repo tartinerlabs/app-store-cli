@@ -375,7 +375,7 @@ describe("review-details attach and detach", () => {
     const parts = vi
       .mocked(client.upload)
       .mock.calls.map(([op, part]) => [op.url, new TextDecoder().decode(part)]);
-    expect(parts).toEqual([
+    expect(parts.toSorted()).toEqual([
       ["https://upload.example/part1", "abc"],
       ["https://upload.example/part2", "def"],
     ]);

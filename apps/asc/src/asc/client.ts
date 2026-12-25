@@ -115,7 +115,8 @@ const TOKEN_LIFETIME_S = 120;
 
 const TIMEOUT_MS = 30_000;
 
-const UPLOAD_TIMEOUT_MS = 300_000;
+// For one part. Four are sent at once (`sendParts`) and share the connection.
+const UPLOAD_TIMEOUT_MS = 1_200_000;
 
 const DOWNLOAD_TIMEOUT_MS = 300_000;
 

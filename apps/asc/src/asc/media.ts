@@ -13,6 +13,7 @@ import {
   related,
   type UploadOperation,
 } from "./client.ts";
+import { sendParts } from "./upload.ts";
 
 export const PLACEMENT_TYPES = ["APP_SCREENSHOT", "APP_PREVIEW"] as const;
 
@@ -463,8 +464,8 @@ async function uploadAsset(
   const type = isVideo(file.file)
     ? "appAssetLibraryVideos"
     : "appAssetLibraryImages";
-  const bytes = await readFile(file.path);
-  if (bytes.length !== file.fileSize) {
+  const { size } = await stat(file.path);
+  if (size !== file.fileSize) {
     throw new InvalidInputError(
       `${file.locale}/${file.file} changed while it was being uploaded.`,
     );
@@ -491,15 +492,7 @@ async function uploadAsset(
       "App Store Connect reserved the file but gave no upload operations.",
     );
   }
-  for (const operation of operations) {
-    const { offset = 0, length = 0 } = operation;
-    if (offset < 0 || length <= 0 || offset + length > bytes.length) {
-      throw new UnexpectedResponseError(
-        "App Store Connect asked for a part outside the file.",
-      );
-    }
-    await client.upload(operation, bytes.subarray(offset, offset + length));
-  }
+  await sendParts(client, file.path, file.fileSize, operations);
   await client.patch(`/v1/${type}/${reserved.data.id}`, {
     data: { type, id: reserved.data.id, attributes: { uploaded: true } },
   });

@@ -207,7 +207,9 @@ describe("builds upload", () => {
       },
     });
     // Every byte goes up once, in the parts Apple asked for, to Apple's URLs.
-    const parts = vi.mocked(client.upload).mock.calls;
+    const parts = vi
+      .mocked(client.upload)
+      .mock.calls.toSorted(([a], [b]) => (a.offset ?? 0) - (b.offset ?? 0));
     expect(parts.map(([operation]) => operation.url)).toEqual([
       "https://upload.example/1",
       "https://upload.example/2",
