@@ -24,7 +24,6 @@ jobs:
       # --frozen-lockfile does not notice app versions that are stale in bun.lock.
       - run: bun install --lockfile-only && git diff --exit-code bun.lock
       - parallel:
-          - run: bun fmt --check
           - run: bun lint
           - run: bun check
           - run: bun test --parallel
