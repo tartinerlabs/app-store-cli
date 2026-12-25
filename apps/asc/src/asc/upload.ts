@@ -1,14 +1,11 @@
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { open } from "node:fs/promises";
 import { basename } from "node:path";
 import { InvalidInputError, UnexpectedResponseError } from "../utils/errors.ts";
 import type { AscClient, UploadOperation } from "./client.ts";
 
 /** The file's MD5, read as a stream so a large binary is never held in memory. */
 export async function md5(path: string): Promise<string> {
-  const hash = createHash("md5");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  const hash = new Bun.CryptoHasher("md5");
+  for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
   return hash.digest("hex");
 }
 
@@ -26,7 +23,7 @@ export async function sendParts(
   fileSize: number,
   operations: UploadOperation[],
 ) {
-  const file = await open(path, "r");
+  const file = Bun.file(path);
   let next = 0;
   let failure: { error: unknown } | undefined;
   async function sendPart(operation: UploadOperation) {
@@ -36,9 +33,8 @@ export async function sendParts(
         "App Store Connect asked for a part outside the file.",
       );
     }
-    const part = new Uint8Array(length);
-    const { bytesRead } = await file.read(part, 0, length, offset);
-    if (bytesRead !== length) {
+    const part = await file.slice(offset, offset + length).bytes();
+    if (part.length !== length) {
       throw new InvalidInputError(
         `${basename(path)} changed while it was being uploaded.`,
       );
@@ -56,10 +52,6 @@ export async function sendParts(
       }
     }
   }
-  try {
-    await Promise.all(Array.from({ length: PARALLEL_PARTS }, sendNext));
-  } finally {
-    await file.close();
-  }
+  await Promise.all(Array.from({ length: PARALLEL_PARTS }, sendNext));
   if (failure) throw failure.error;
 }

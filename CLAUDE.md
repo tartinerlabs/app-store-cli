@@ -28,6 +28,8 @@ bun run build                              # apps/asc/dist/asc and apps/aso/dist
 - After changing a `package.json`, run `bun install` and commit `bun.lock` too: CI fails on a stale one.
 - `asc update` and the update notice (`src/commands/update-check.ts`) only work in a release binary. A build at `apps/asc/dist/asc`, or a link to it, refuses to update and shows no notice.
 
+Prefer Bun's APIs to Node's: `Bun.file` and `Bun.write` for files, `Bun.CryptoHasher` for hashes, `Bun.spawn` for processes. Keep `node:` modules for what Bun has no API for, such as paths, directories and creating a file only if it does not exist (`flag: "wx"`). Older code still uses Node's in places.
+
 ## How `asc` works
 
 Paths in this section are relative to `apps/asc`.

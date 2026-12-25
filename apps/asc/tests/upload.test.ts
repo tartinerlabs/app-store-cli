@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "bun:test";
 import type { AscClient, UploadOperation } from "../src/asc/client.ts";
-import { sendParts } from "../src/asc/upload.ts";
+import { md5, sendParts } from "../src/asc/upload.ts";
 import { mockClient } from "./team-harness.ts";
 
 const content = "abcdefghij";
@@ -37,6 +37,15 @@ function heldClient() {
   const client = mockClient({ upload: upload as AscClient["upload"] });
   return { client, upload, open };
 }
+
+describe("md5", () => {
+  it("should hash a file larger than one chunk", async () => {
+    const path = await file();
+    const bytes = new Uint8Array(3_000_000).map((_, index) => index % 251);
+    await Bun.write(path, bytes);
+    expect(await md5(path)).toBe(Bun.CryptoHasher.hash("md5", bytes, "hex"));
+  });
+});
 
 describe("sendParts", () => {
   it("should send every part once, four at a time", async () => {
@@ -77,6 +86,17 @@ describe("sendParts", () => {
     open[3]?.end();
     expect(await sent).toEqual(new Error("first"));
     expect(upload).toHaveBeenCalledTimes(4);
+  });
+
+  it("should refuse a file that got shorter during the upload", async () => {
+    const { client, upload } = heldClient();
+    const path = await file();
+    await writeFile(path, "abc");
+    const sent = sendParts(client, path, content.length, [
+      { url: "https://upload.example/1", offset: 0, length: 10 },
+    ]);
+    await expect(sent).rejects.toThrow("changed while it was being uploaded");
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it("should refuse a part outside the file", async () => {

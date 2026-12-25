@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import {
   InvalidInputError,
@@ -369,7 +369,7 @@ export async function planUpload(
       const groupless =
         Boolean(target.placementTypes) && typeGroups.length === 0;
       if (!placementGroup && !groupless && !isVideo(file)) {
-        const size = imageSize(await readFile(path));
+        const size = imageSize(await Bun.file(path).bytes());
         const groups = size
           ? refData.groupsFor(placementType, size.width, size.height)
           : [];
@@ -399,7 +399,7 @@ export async function planUpload(
         path,
         placementType,
         placementGroup,
-        fileSize: (await stat(path)).size,
+        fileSize: (await Bun.file(path).stat()).size,
       };
       if (options.include?.(planned) ?? true) files.push(planned);
     }
@@ -464,7 +464,7 @@ async function uploadAsset(
   const type = isVideo(file.file)
     ? "appAssetLibraryVideos"
     : "appAssetLibraryImages";
-  const { size } = await stat(file.path);
+  const { size } = await Bun.file(file.path).stat();
   if (size !== file.fileSize) {
     throw new InvalidInputError(
       `${file.locale}/${file.file} changed while it was being uploaded.`,
