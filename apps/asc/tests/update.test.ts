@@ -9,9 +9,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import { Command } from "commander";
 import type { Fetch } from "../src/asc/client.ts";
+import { createContext } from "../src/cli/context.ts";
 import {
   describeUpdate,
+  updateInput,
   installDirectory,
   updateRelease,
 } from "../src/commands/update.ts";
@@ -125,6 +128,59 @@ describe("asc update", () => {
     expect(await line(undefined, "0.45.0")).toBe(
       "There is no release to update to yet.",
     );
+  });
+
+  // `asc update` itself refuses to run here, since tests are not a release binary.
+  it("prints that line through runLocalWrite and logs the full result", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const writeLog = vi.fn();
+    let stderr = "";
+    const run = async (dryRun: boolean) => {
+      const program = new Command("asc");
+      const command = program.command("update").configureOutput({
+        writeErr: (text) => {
+          stderr += text;
+        },
+      });
+      const { runLocalWrite } = createContext(
+        program,
+        () => {
+          throw new CredentialsError("no key");
+        },
+        { writeLog },
+      );
+      await runLocalWrite(
+        command,
+        updateInput,
+        { dryRun },
+        (input) => update(githubReleases("0.46.0"), "0.45.0", input.dryRun),
+        describeUpdate,
+      );
+    };
+    const versions = `asc and aso from 0.45.0 to 0.46.0 in ${directory}.`;
+
+    await run(true);
+    expect(log.mock.calls).toEqual([[`Would update ${versions}`]]);
+    expect(stderr).toContain("Dry run: nothing was changed.");
+    expect(writeLog).not.toHaveBeenCalled();
+
+    log.mockClear();
+    stderr = "";
+    await run(false);
+    expect(log.mock.calls).toEqual([[`Updated ${versions}`]]);
+    expect(stderr).toBe("");
+    expect(writeLog).toHaveBeenCalledTimes(1);
+    expect(writeLog.mock.calls[0]![0]).toMatchObject({
+      command: "update",
+      outcome: "finished",
+      result: {
+        dryRun: false,
+        current: "0.45.0",
+        latest: "0.46.0",
+        directory,
+        updated: [join(directory, "aso"), join(directory, "asc")],
+      },
+    });
   });
 
   it("only takes an asc installed from a release", () => {
