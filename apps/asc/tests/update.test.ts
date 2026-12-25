@@ -90,6 +90,20 @@ describe("asc update", () => {
     await expectUntouched();
   });
 
+  it("asks for the latest release at a new URL each time", async () => {
+    const fetch = githubReleases("0.46.0");
+    const now = vi.spyOn(Date, "now");
+    for (const time of [1000, 2000]) {
+      now.mockReturnValue(time);
+      await update(fetch, "0.46.0");
+    }
+    const urls = fetch.mock.calls.map(([url]) => String(url));
+    expect(urls).toEqual([
+      expect.stringMatching(/\/releases\/latest\?t=1000$/),
+      expect.stringMatching(/\/releases\/latest\?t=2000$/),
+    ]);
+  });
+
   it("replaces nothing when a checksum is wrong or missing", async () => {
     for (const sums of ["", `${"0".repeat(64)}  asc-darwin-arm64\n`]) {
       await expect(

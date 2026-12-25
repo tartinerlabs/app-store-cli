@@ -47,7 +47,8 @@ export async function latestVersion(
 ): Promise<string | undefined> {
   // Redirects to the release's page, or to the list when there is no release.
   // Unlike GitHub's API, this has no hourly limit of 60 requests per IP.
-  const response = await request(fetch, `${RELEASES}/latest`, {
+  // GitHub can repeat an old redirect for minutes after a release, so ask at a new URL each time.
+  const response = await request(fetch, `${RELEASES}/latest?t=${Date.now()}`, {
     redirect: "manual",
     signal,
   });

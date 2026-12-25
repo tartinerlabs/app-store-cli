@@ -21,7 +21,7 @@ export function githubReleases(
   Object.assign(files, replace);
   return vi.fn<Fetch>(async (input) => {
     const url = String(input);
-    if (url === `${RELEASES}/latest`) {
+    if (url.startsWith(`${RELEASES}/latest?`)) {
       const location = version ? `${RELEASES}/tag/v${version}` : RELEASES;
       return new Response(null, { status: 302, headers: { location } });
     }
