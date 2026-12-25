@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import * as z from "zod";
-import pkg from "../package.json" with { type: "json" };
+import pkg from "../../../package.json" with { type: "json" };
 import type { AppStoreClient } from "./appstore/client.ts";
 import { competitorsSchema, diffCompetitors } from "./commands/competitors.ts";
 import { lintKeywords, lintSchema } from "./commands/lint.ts";

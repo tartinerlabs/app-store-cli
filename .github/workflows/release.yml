@@ -1,24 +1,43 @@
 name: Release
 
+# Keeps a release pull request open with the next version. Merging it tags a
+# draft release, which is published once both tools are attached.
 on:
   push:
-    tags: ["v*.*.*"]
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  release:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the release branch, tag and draft the release
+      issues: write # create the labels
+      pull-requests: write # open and update the release pull request
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
     # Apple silicon, so that the binaries are signed (ad hoc) and can be run here.
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
-      contents: write # create the release
+      contents: write # attach the binaries and publish the release
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
       # setup-bun does not read devEngines, so keep this version in step with package.json.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -39,7 +58,10 @@ jobs:
             [ "v$("$binary" --version)" = "$TAG" ]
           done
           cd release && shasum -a 256 asc-darwin-arm64 aso-darwin-arm64 > SHA256SUMS
-      - run: gh release create "$TAG" --verify-tag --generate-notes release/*
+      # Published last, so `asc update` never finds a release without its binaries.
+      - run: |
+          gh release upload "$TAG" --clobber release/*
+          gh release edit "$TAG" --draft=false --latest
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
