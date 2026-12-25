@@ -36,7 +36,7 @@ export function registerSigning(
   signing
     .command("sync")
     .description(
-      `Make the store hold a usable certificate of --type and, for each --bundle-id, a --profile-type profile signed by it, creating or renewing what is missing, invalid or expiring, then write the decrypted files to --out-dir (readable only by you). The passphrase comes from ASC_SIGNING_PASSPHRASE or --passphrase-env. --readonly never creates anything. With --dry-run, prints the plan. ${TEAM_KEY}`,
+      `Make the store hold a usable certificate of --type and, for each --bundle-id, a --profile-type profile signed by it, creating or renewing what is missing, invalid or expiring, then write the decrypted files to --out-dir (readable only by you). The passphrase comes from ASC_SIGNING_PASSPHRASE or --passphrase-env. --readonly never creates anything. A new development or ad hoc profile names every enabled device of its platform, and is refused if there is none. With --dry-run, prints the plan. ${TEAM_KEY}`,
     )
     .option(...STORE[0])
     .option(...STORE[1])

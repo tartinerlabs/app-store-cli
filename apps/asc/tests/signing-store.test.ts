@@ -775,6 +775,50 @@ describe("signing sync", () => {
     }
   }, 30_000);
 
+  it("should refuse before any write when no device is enabled", async () => {
+    // Without a certificate it would create that first; with one it would
+    // delete the old profile first.
+    for (const stored of [[], certificateFiles("CERT1")]) {
+      for (const [type, platform] of [
+        ["IOS_APP_ADHOC", "IOS"],
+        ["MAC_APP_DEVELOPMENT", "MAC_OS"],
+      ]) {
+        const name = `asc ${type} com.example.app`;
+        const remote = await storeWith(stored);
+        const apple = appleHolding({ CERT1: LATER });
+        const client = mockClient({
+          get: ((path: string, query?: AscQuery) => {
+            if (path === "/v1/devices") return Promise.resolve({ data: [] });
+            if (path === "/v1/profiles") {
+              return Promise.resolve({
+                data: [{ type: "profiles", id: "OLD", attributes: { name } }],
+              });
+            }
+            return apple(path, query);
+          }) as AscClient["get"],
+          post: appleCreates(),
+          delete: vi.fn(() => Promise.resolve()) as AscClient["delete"],
+        });
+        for (const extra of [["--dry-run"], []]) {
+          const events = watchStore();
+          const result = await run(
+            syncArgs(remote, ...extra).map((arg) =>
+              arg === "IOS_APP_STORE" ? String(type) : arg,
+            ),
+            client,
+          );
+          expect(result.exitCode).toBe(1);
+          expect(result.stderr).toContain(
+            `[invalid_input] A ${type} profile needs at least one enabled ${platform} device`,
+          );
+          expect(events).toEqual(["close"]);
+        }
+        expect(client.post).not.toHaveBeenCalled();
+        expect(client.delete).not.toHaveBeenCalled();
+      }
+    }
+  }, 30_000);
+
   it("should refuse a bundle ID that is not registered", async () => {
     const stored = [...certificateFiles("CERT1"), profileFile("GONE")];
     const remote = await storeWith(stored);

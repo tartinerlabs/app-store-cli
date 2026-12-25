@@ -341,14 +341,23 @@ async function findBundleId(client: AscClient, identifier: string) {
   return bundleId.id;
 }
 
-/** The enabled devices for a profile type that names devices; none for others. */
+/**
+ * The enabled devices for a profile type that names devices; none for others.
+ * Refuses if there are none to name, so call it before the first write.
+ */
 async function profileDevices(client: AscClient, type: string) {
   if (!needsDevices(type)) return [];
+  const platform = type.startsWith("MAC_") ? "MAC_OS" : "IOS";
   const enabled = await client.get<Collection<unknown>>("/v1/devices", {
     "filter[status]": "ENABLED",
-    "filter[platform]": type.startsWith("MAC_") ? "MAC_OS" : "IOS",
+    "filter[platform]": platform,
     limit: 200,
   });
+  if (enabled.data.length === 0) {
+    throw new InvalidInputError(
+      `A ${type} profile needs at least one enabled ${platform} device, and the team has none. Register one with devices register, or enable one on Apple's developer website, then run signing sync again. Nothing was changed.`,
+    );
+  }
   return enabled.data.map((device) => device.id);
 }
 
@@ -384,10 +393,9 @@ async function createStoredProfile(
   client: AscClient,
   { store, passphrase }: StoreAccess,
   { identifier, type, name, directory }: ProfileTarget,
-  certificateId: string,
+  { certificateId, devices }: { certificateId: string; devices: string[] },
 ) {
   const bundleId = await findBundleId(client, identifier);
-  const devices = await profileDevices(client, type);
   const issued = await replaceProfile(client, {
     name,
     type,
@@ -425,6 +433,7 @@ async function syncProfiles(
   const profiles: ProfileState[] = [];
   const files: { identifier: string; content: Uint8Array }[] = [];
   const removed: string[] = [];
+  let devices: string[] | undefined;
   for (const identifier of input.bundleId ?? []) {
     const type = input.profileType as string;
     const name = `asc ${type} ${identifier}`;
@@ -446,6 +455,7 @@ async function syncProfiles(
         `The signing store has no usable ${type} profile for ${identifier}. Run signing sync without --readonly where creating one is allowed. Nothing was changed.`,
       );
     }
+    devices ??= await profileDevices(client, type);
     if (input.dryRun || !needs.certificate) {
       profiles.push({ identifier, type, name, status: "create" });
       continue;
@@ -454,7 +464,7 @@ async function syncProfiles(
       client,
       access,
       target,
-      needs.certificate.id,
+      { certificateId: needs.certificate.id, devices },
     );
     profiles.push(profile);
     files.push({ identifier, content });
@@ -501,6 +511,10 @@ export async function syncSigning(
           `The signing store has no ${input.type} certificate valid for more than ${input.renewWithinDays} days. Run signing sync without --readonly where creating one is allowed. Nothing was changed.`,
         );
       } else if (write) {
+        // A new certificate needs new profiles: refuse before creating it.
+        if (input.bundleId?.length && input.profileType) {
+          await profileDevices(client, input.profileType);
+        }
         signing = await createStoredCertificate(client, access, input);
       }
       const certificate = signing?.certificate;
