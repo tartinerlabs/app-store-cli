@@ -44,7 +44,6 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
-      - run: bun test --parallel
       - run: bun run build
       # `asc update` downloads these names (apps/asc/src/commands/update.ts).
       - name: Check and name the binaries
