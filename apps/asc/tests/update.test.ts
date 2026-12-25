@@ -16,6 +16,7 @@ import {
   describeUpdate,
   updateInput,
   installDirectory,
+  type UpdateProgress,
   updateRelease,
 } from "../src/commands/update.ts";
 import { CredentialsError } from "../src/utils/errors.ts";
@@ -35,8 +36,12 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-const update = (fetch: Fetch, current = "0.45.0", dryRun = false) =>
-  updateRelease({ dryRun }, fetch, directory, current);
+const update = (
+  fetch: Fetch,
+  current = "0.45.0",
+  dryRun = false,
+  progress: UpdateProgress = { write: () => {}, live: false },
+) => updateRelease({ dryRun }, fetch, progress, directory, current);
 
 async function expectUntouched() {
   expect((await readdir(directory)).sort()).toEqual(["asc", "aso"]);
@@ -104,6 +109,106 @@ describe("asc update", () => {
     await expect(
       update(async () => new Response(null, { status: 503 })),
     ).rejects.toThrow("HTTP 503");
+    await expectUntouched();
+  });
+
+  it("says what it is doing, with a live count only in a terminal", async () => {
+    const steps =
+      "Checking for the latest release...\nDownloading asc and aso 0.46.0...\n";
+    const written = async (live: boolean, fetch: Fetch) => {
+      let text = "";
+      const write = (part: string) => {
+        text += part;
+      };
+      await update(fetch, "0.45.0", false, { write, live }).catch(() => {});
+      return text;
+    };
+    /** Two chunks of 1 MB for each file. */
+    const large =
+      (sized: boolean): Fetch =>
+      async (url, init) => {
+        if (!String(url).includes("/download/")) {
+          return githubReleases("0.46.0")(url, init);
+        }
+        let sent = 0;
+        const body = new ReadableStream({
+          pull(controller) {
+            if (sent++ < 2) controller.enqueue(new Uint8Array(1_000_000));
+            else controller.close();
+          },
+        });
+        return new Response(body, {
+          headers: sized ? { "content-length": "2000000" } : {},
+        });
+      };
+
+    expect(await written(false, large(true))).toBe(steps);
+    const live = await written(true, large(true));
+    expect(live).toStartWith(`${steps}\r\x1b[K1.0 of 6.0 MB (16%)`);
+    expect(live).toEndWith("\r\x1b[K6.0 of 6.0 MB (100%)\n");
+    expect(await written(true, large(false))).toEndWith("\r\x1b[K6.0 MB\n");
+  });
+
+  it("ends the count when one download breaks off before the others", async () => {
+    let text = "";
+    const waiting = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    const chunk = new Uint8Array(1_000_000);
+    // asc breaks off after 1 MB, while aso has sent 1 of its 2 MB.
+    const pulls: Record<
+      string,
+      (
+        sent: number,
+        controller: ReadableStreamDefaultController,
+      ) => void | Promise<void>
+    > = {
+      asc: async (sent, controller) => {
+        if (sent === 0) return controller.enqueue(chunk);
+        await waiting.promise;
+        controller.error(new Error("reset"));
+      },
+      aso: async (sent, controller) => {
+        if (sent === 1) {
+          waiting.resolve();
+          await resume.promise;
+        }
+        if (sent < 2) return controller.enqueue(chunk);
+        controller.close();
+        finished.resolve();
+      },
+    };
+    const fetch: Fetch = async (url, init) => {
+      const pull =
+        pulls[String(url).match(/\/(as[co])-darwin-arm64$/)?.[1] ?? ""];
+      if (!pull) {
+        const response = await githubReleases("0.46.0")(url, init);
+        response.headers.set("content-length", "0");
+        return response;
+      }
+      let sent = 0;
+      return new Response(
+        new ReadableStream({ pull: (controller) => pull(sent++, controller) }),
+        { headers: { "content-length": "2000000" } },
+      );
+    };
+    const write = (part: string) => {
+      text += part;
+    };
+
+    await expect(
+      update(fetch, "0.45.0", false, { write, live: true }),
+    ).rejects.toThrow(
+      "The download of asc-darwin-arm64 stopped partway. Nothing was replaced; retry.",
+    );
+    // The error is printed next, on its own line.
+    const atError = text;
+    expect(atError).toMatch(/ of 4\.0 MB \(\d\d%\)\n$/);
+
+    resume.resolve();
+    await finished.promise;
+    await Bun.sleep(0);
+    expect(text).toBe(atError);
     await expectUntouched();
   });
 
