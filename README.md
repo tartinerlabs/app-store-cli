@@ -144,7 +144,7 @@ Apple allows about 20 searches and lookups a minute per IP address, so `aso` lea
 In Claude Code, install them as a plugin:
 
 ```
-/plugin install app-store-cli --marketplace tartinerlabs/app-store-cli
+/plugin install app-store-cli --marketplace tartinerlabs/skills
 ```
 
 For other agents, use the [skills CLI](https://github.com/vercel-labs/skills). The repository is also an [Agent Plugin](https://agent-plugins.org), for clients that support the format.
