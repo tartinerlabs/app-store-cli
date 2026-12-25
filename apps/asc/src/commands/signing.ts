@@ -163,6 +163,17 @@ interface ProfileTarget {
   directory: string;
 }
 
+/** A profile to create, with the Apple IDs it needs. */
+interface ProfileRequest extends ProfileTarget {
+  bundleId: string;
+  devices: string[];
+}
+
+/** A profile the store already has, with its contents, or one to create. */
+type PlannedProfile =
+  | { profile: ProfileState; content: Uint8Array }
+  | { profile: ProfileState; request: ProfileRequest };
+
 /** What makes a stored profile usable: its certificate and the time it must outlast. */
 interface ProfileNeeds {
   certificate: CertificateState | undefined;
@@ -257,9 +268,14 @@ async function createStoredCertificate(
   await store.write(cer, await encryptFile(passphrase, cer, certificateDer));
   await store.write(key, await encryptFile(passphrase, key, privateKeyPem));
   // Kept right away: without the store, the new private key is lost.
-  await saveStore(store, `Add ${type} certificate`, [
-    `certificate ${certificate.id}`,
-  ]);
+  try {
+    await store.save(`Add ${type} certificate`);
+  } catch (error) {
+    throw new UploadIncompleteError(
+      `Created certificate ${certificate.id} on App Store Connect, but the signing store was not updated, so its private key is lost: revoke it with certificates revoke and run signing sync again.`,
+      { cause: error },
+    );
+  }
   return { certificate, certificateDer, privateKeyPem };
 }
 
@@ -392,10 +408,9 @@ async function replaceProfile(client: AscClient, plan: ProfilePlan) {
 async function createStoredProfile(
   client: AscClient,
   { store, passphrase }: StoreAccess,
-  { identifier, type, name, directory }: ProfileTarget,
-  { certificateId, devices }: { certificateId: string; devices: string[] },
+  { identifier, type, name, directory, bundleId, devices }: ProfileRequest,
+  certificateId: string,
 ) {
-  const bundleId = await findBundleId(client, identifier);
   const issued = await replaceProfile(client, {
     name,
     type,
@@ -419,19 +434,17 @@ async function createStoredProfile(
 }
 
 /**
- * Finds or creates the profile of each --bundle-id; with `dryRun` it creates
- * none and with --readonly it fails instead. `files` are the decrypted
- * profiles and `removed` is what the store no longer needs.
+ * Finds the profile of each --bundle-id in the store, or what creating it
+ * takes. Writes nothing and makes every check that can refuse, so it runs
+ * before the first write. `removed` is what the store no longer needs.
  */
-async function syncProfiles(
+async function planProfiles(
   client: AscClient,
-  access: StoreAccess,
+  { store, passphrase }: StoreAccess,
   input: z.output<typeof syncSigningInput>,
   needs: ProfileNeeds,
 ) {
-  const { store, passphrase } = access;
-  const profiles: ProfileState[] = [];
-  const files: { identifier: string; content: Uint8Array }[] = [];
+  const planned: PlannedProfile[] = [];
   const removed: string[] = [];
   let devices: string[] | undefined;
   for (const identifier of input.bundleId ?? []) {
@@ -443,9 +456,8 @@ async function syncProfiles(
     removed.push(...stored.removed);
     if (stored.current) {
       const { profile, path } = stored.current;
-      profiles.push(profile);
-      files.push({
-        identifier,
+      planned.push({
+        profile,
         content: await decryptFile(passphrase, path, await store.read(path)),
       });
       continue;
@@ -456,21 +468,60 @@ async function syncProfiles(
       );
     }
     devices ??= await profileDevices(client, type);
-    if (input.dryRun || !needs.certificate) {
-      profiles.push({ identifier, type, name, status: "create" });
+    const bundleId = await findBundleId(client, identifier);
+    planned.push({
+      profile: { identifier, type, name, status: "create" },
+      request: { ...target, bundleId, devices },
+    });
+  }
+  return { planned, removed };
+}
+
+/**
+ * Creates the planned profiles the store does not have and writes them to it.
+ * If one fails, saves those created before it, since the caller will not.
+ */
+async function createProfiles(
+  client: AscClient,
+  access: StoreAccess,
+  planned: PlannedProfile[],
+  certificateId: string,
+) {
+  const profiles: { profile: ProfileState; content: Uint8Array }[] = [];
+  for (const item of planned) {
+    if ("content" in item) {
+      profiles.push(item);
       continue;
     }
-    const { profile, content } = await createStoredProfile(
-      client,
-      access,
-      target,
-      { certificateId: needs.certificate.id, devices },
-    );
-    profiles.push(profile);
-    files.push({ identifier, content });
+    try {
+      profiles.push(
+        // Inside the try, or a 403 loses the hint about team keys.
+        await provisioning(() =>
+          createStoredProfile(client, access, item.request, certificateId),
+        ),
+      );
+    } catch (error) {
+      const created = createdProfiles(profiles.map(({ profile }) => profile));
+      if (created.length === 0) throw error;
+      const saved = await access.store
+        .save(`Add ${item.request.type} profiles`)
+        .then(
+          () => true,
+          () => false,
+        );
+      throw new UploadIncompleteError(
+        `Created ${created.join(", ")} before the one for ${item.request.identifier} failed, ${saved ? "and saved what was created in the signing store; run signing sync again to create the rest." : "but the signing store could not be saved; run signing sync again, which replaces what was created."}`,
+        { cause: error },
+      );
+    }
   }
-  return { profiles, files, removed };
+  return profiles;
 }
+
+const createdProfiles = (profiles: ProfileState[]) =>
+  profiles
+    .filter((profile) => profile.status === "created")
+    .map((profile) => `profile ${profile.id}`);
 
 /**
  * Makes the store hold a usable certificate of --type and, for each
@@ -510,21 +561,25 @@ export async function syncSigning(
         throw new InvalidInputError(
           `The signing store has no ${input.type} certificate valid for more than ${input.renewWithinDays} days. Run signing sync without --readonly where creating one is allowed. Nothing was changed.`,
         );
-      } else if (write) {
-        // A new certificate needs new profiles: refuse before creating it.
-        if (input.bundleId?.length && input.profileType) {
-          await profileDevices(client, input.profileType);
-        }
-        signing = await createStoredCertificate(client, access, input);
+      }
+      // Without a certificate, no stored profile counts as usable.
+      const { planned, removed: unused } = await planProfiles(
+        client,
+        access,
+        input,
+        { certificate: stored.certificate, threshold },
+      );
+      if (write) {
+        signing ??= await createStoredCertificate(client, access, input);
       }
       const certificate = signing?.certificate;
+      const synced =
+        write && certificate
+          ? await createProfiles(client, access, planned, certificate.id)
+          : planned;
+      const profiles = synced.map(({ profile }) => profile);
 
-      const synced = await syncProfiles(client, access, input, {
-        certificate,
-        threshold,
-      });
-
-      const removed = [...stored.removed, ...synced.removed];
+      const removed = [...stored.removed, ...unused];
       const result = {
         action: "signing-sync",
         readonly: input.readonly,
@@ -532,7 +587,7 @@ export async function syncSigning(
           type: input.type,
           status: "create" as const,
         },
-        profiles: synced.profiles,
+        profiles,
         removedFromStore: [...new Set(removed)],
       };
       if (input.dryRun) {
@@ -541,21 +596,18 @@ export async function syncSigning(
 
       let committed = false;
       if (write) {
-        const created = [
-          ...(certificate?.status === "created"
-            ? [`certificate ${certificate.id}`]
-            : []),
-          ...synced.profiles
-            .filter((profile) => profile.status === "created")
-            .map((profile) => `profile ${profile.id}`),
-        ];
+        const created = createdProfiles(profiles);
+        const newCertificate =
+          certificate?.status === "created" ? certificate.id : undefined;
         for (const path of removed) await store.remove(path);
         committed =
           (await saveStore(
             store,
             `Sync ${input.type} signing${input.profileType ? ` and ${input.profileType} profiles` : ""}`,
-            created,
-          )) || created.length > 0;
+            { created, newCertificate },
+          )) ||
+          created.length > 0 ||
+          newCertificate !== undefined;
       }
 
       const files = await writeOutputs(input.outDir, {
@@ -563,7 +615,11 @@ export async function syncSigning(
         certificateDer: signing?.certificateDer,
         privateKeyPem: signing?.privateKeyPem,
         profileType: input.profileType,
-        profileFiles: synced.files,
+        profileFiles: synced.flatMap((item) =>
+          "content" in item
+            ? [{ identifier: item.profile.identifier, content: item.content }]
+            : [],
+        ),
       });
       return { dryRun: false, ...result, committed, files };
     } finally {
@@ -572,20 +628,33 @@ export async function syncSigning(
   });
 }
 
-/** Saves the store; if that fails after creating something, says what was made. */
+/**
+ * Saves the store; if that fails after creating something, says what was
+ * made. A new certificate is already in the store by then, with its key.
+ */
 async function saveStore(
   store: SigningStore,
   message: string,
-  created: string[],
+  {
+    created,
+    newCertificate,
+  }: { created: string[]; newCertificate: string | undefined },
 ): Promise<boolean> {
   try {
     return await store.save(message);
   } catch (error) {
-    if (created.length === 0) throw error;
-    throw new UploadIncompleteError(
-      `Created ${created.join(", ")} on App Store Connect, but the signing store was not updated. A new certificate's private key is then lost: revoke it with certificates revoke and run signing sync again.`,
-      { cause: error },
-    );
+    if (created.length === 0 && !newCertificate) throw error;
+    const parts = [
+      created.length > 0
+        ? `Created ${created.join(", ")} on App Store Connect, but the signing store was not updated with them; run signing sync again, which replaces them.`
+        : "The signing store was not cleaned up; run signing sync again.",
+      ...(newCertificate
+        ? [
+            `The new certificate ${newCertificate} and its private key are already in the store: do not revoke it.`,
+          ]
+        : []),
+    ];
+    throw new UploadIncompleteError(parts.join(" "), { cause: error });
   }
 }
 
