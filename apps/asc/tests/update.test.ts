@@ -10,7 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { Fetch } from "../src/asc/client.ts";
-import { installDirectory, updateRelease } from "../src/commands/update.ts";
+import {
+  describeUpdate,
+  installDirectory,
+  updateRelease,
+} from "../src/commands/update.ts";
 import { CredentialsError } from "../src/utils/errors.ts";
 import { githubReleases } from "./github-releases.ts";
 import { runCli } from "./team-harness.ts";
@@ -98,6 +102,29 @@ describe("asc update", () => {
       update(async () => new Response(null, { status: 503 })),
     ).rejects.toThrow("HTTP 503");
     await expectUntouched();
+  });
+
+  it("says in plain text what happened", async () => {
+    const line = async (
+      latest: string | undefined,
+      current: string,
+      dryRun = false,
+    ) => describeUpdate(await update(githubReleases(latest), current, dryRun));
+    expect(await line("0.46.0", "0.45.0", true)).toBe(
+      `Would update asc and aso from 0.45.0 to 0.46.0 in ${directory}.`,
+    );
+    expect(await line("0.46.0", "0.45.0")).toBe(
+      `Updated asc and aso from 0.45.0 to 0.46.0 in ${directory}.`,
+    );
+    expect(await line("0.46.0", "0.46.0")).toBe(
+      "asc 0.46.0 is already the latest release.",
+    );
+    expect(await line("0.46.0", "0.47.0")).toBe(
+      "asc 0.47.0 is newer than the latest release, 0.46.0.",
+    );
+    expect(await line(undefined, "0.45.0")).toBe(
+      "There is no release to update to yet.",
+    );
   });
 
   it("only takes an asc installed from a release", () => {

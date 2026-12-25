@@ -96,15 +96,23 @@ export function createContext(
    * that changes nothing, and a note on stderr says so. Any other run goes in
    * the write log, without its result when `logResult` is false.
    */
-  async function runWrite<Schema extends z.ZodType<{ dryRun: boolean }>>(
+  async function runWrite<
+    Schema extends z.ZodType<{ dryRun: boolean }>,
+    Result extends { dryRun: boolean },
+  >(
     command: Command,
     schema: Schema,
     input: unknown,
-    execute: (
-      client: AscClient,
-      input: z.output<Schema>,
-    ) => Promise<{ dryRun: boolean }>,
-    { local = false, logResult = true } = {},
+    execute: (client: AscClient, input: z.output<Schema>) => Promise<Result>,
+    {
+      local = false,
+      logResult = true,
+      format,
+    }: {
+      local?: boolean;
+      logResult?: boolean;
+      format?: (result: Result) => string;
+    } = {},
   ): Promise<void> {
     /** The change is already made by now, so a log that cannot be written is only a note. */
     const save: WriteLogger = (entry) => {
@@ -140,6 +148,7 @@ export function createContext(
         );
       },
       local,
+      format,
     );
     if (result.dryRun) {
       stderr(command)(
@@ -149,28 +158,33 @@ export function createContext(
   }
 
   /** Like runWrite, for local commands that need no App Store Connect key. */
-  async function runLocalWrite<Schema extends z.ZodType<{ dryRun: boolean }>>(
+  async function runLocalWrite<
+    Schema extends z.ZodType<{ dryRun: boolean }>,
+    Result extends { dryRun: boolean },
+  >(
     command: Command,
     schema: Schema,
     input: unknown,
-    execute: (input: z.output<Schema>) => Promise<{ dryRun: boolean }>,
+    execute: (input: z.output<Schema>) => Promise<Result>,
+    format?: (result: Result) => string,
   ): Promise<void> {
     await runWrite(
       command,
       schema,
       input,
       (_client, parsed) => execute(parsed),
-      { local: true },
+      { local: true, format },
     );
   }
 
-  /** Validates the input, runs the query, prints its result and returns it. */
+  /** Validates the input, runs the query, prints its result (as JSON unless `format` is given) and returns it. */
   async function run<Schema extends z.ZodType, Result>(
     command: Command,
     schema: Schema,
     input: unknown,
     execute: (client: AscClient, input: z.output<Schema>) => Promise<Result>,
     local = false,
+    format = (result: Result) => JSON.stringify(result, null, 2),
   ): Promise<Result> {
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
@@ -188,7 +202,7 @@ export function createContext(
       const { kind, message } = classifyError(error);
       return command.error(`[${kind}] ${message}`);
     }
-    console.log(JSON.stringify(result, null, 2));
+    console.log(format(result));
     return result;
   }
 
