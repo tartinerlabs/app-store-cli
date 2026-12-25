@@ -13,7 +13,7 @@
         { "type": "json", "path": "plugin.json", "jsonpath": "$.version" },
         {
           "type": "json",
-          "path": ".claude-plugin/plugin.json",
+          "path": "skills/.claude-plugin/plugin.json",
           "jsonpath": "$.version"
         }
       ]
