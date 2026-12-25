@@ -74,7 +74,7 @@ Apple's filters can match more than the exact value, so compare the name or bund
 
 ## Reading the output
 
-- **Results** are one JSON document on stdout. Notes, progress and errors go to stderr, so don't merge the two with `2>&1` when piping to `jq`.
+- **Results** are one JSON document on stdout, except from `asc update`, which prints a line of plain text. Notes, progress and errors go to stderr, so don't merge the two with `2>&1` when piping to `jq`.
 - **Exit 1 can still come with an answer.** `versions check`, `metadata lint`, `testers import` and the commands that wait print their JSON first and then exit 1 when the answer is no. Read stdout before calling it a failure.
 - **Lists are one page**, 50 rows unless you pass `--limit` (200 at most). Check `hasMore` before saying "all"; for the next page pass `nextCursor` to `--cursor` with the same filters. For a count, read `total`.
 - **An empty list is not a clean bill of health.** For metrics, diagnostics and analytics it means Apple sent no data.

@@ -42,7 +42,11 @@ import { registerVersions } from "./cli/versions.ts";
 import { registerWebhooks } from "./cli/webhooks.ts";
 import { registerXcodeCloud } from "./cli/xcode-cloud.ts";
 import { completionScript, SHELLS, type Shell } from "./commands/completion.ts";
-import { updateInput, updateRelease } from "./commands/update.ts";
+import {
+  describeUpdate,
+  updateInput,
+  updateRelease,
+} from "./commands/update.ts";
 
 export type { AscClientProvider, ProgramOptions };
 
@@ -120,12 +124,16 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Replace asc and aso with the latest GitHub release, after checking its checksums; does nothing if this is the latest. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, prints the versions and the files it would replace.",
+      "Replace asc and aso with the latest GitHub release, after checking its checksums; does nothing if this is the latest. Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, says which version it would install and where.",
     )
     .option(...DRY_RUN)
     .action(async (options, command: Command) => {
-      await runLocalWrite(command, updateInput, options, (input) =>
-        updateRelease(input, fetchUrl),
+      await runLocalWrite(
+        command,
+        updateInput,
+        options,
+        (input) => updateRelease(input, fetchUrl),
+        describeUpdate,
       );
     });
 

@@ -150,3 +150,20 @@ export async function updateRelease(
   }
   return { dryRun: false, ...about, updated };
 }
+
+/** The line `asc update` prints: people run it, so it is not JSON. */
+export function describeUpdate({
+  dryRun,
+  current,
+  latest,
+  directory,
+  updated,
+}: Awaited<ReturnType<typeof updateRelease>>): string {
+  if (!latest) return "There is no release to update to yet.";
+  if (updated.length > 0) {
+    return `${dryRun ? "Would update" : "Updated"} asc and aso from ${current} to ${latest} in ${directory}.`;
+  }
+  return isNewer(current, latest)
+    ? `asc ${current} is newer than the latest release, ${latest}.`
+    : `asc ${current} is already the latest release.`;
+}

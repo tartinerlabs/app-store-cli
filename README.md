@@ -110,7 +110,7 @@ Run `asc <command> --help` for its subcommands, options and limits.
 
 ### Good to know
 
-- **Output** is JSON on stdout. Errors go to stderr, most as `[kind] message`, with exit code 1.
+- **Output** is JSON on stdout, except from `asc update` and `asc completion`, which print plain text. Errors go to stderr, most as `[kind] message`, with exit code 1.
 - **Long lists** come in pages. For commands with a `--cursor` option, pass it the `nextCursor` value to read the next page.
 - **Every change is logged** to `~/Library/Logs/asc/writes.jsonl`, which only you can read. It can hold personal data, such as testers' emails, and is never trimmed. A request marked `sent` got no answer from Apple, so check App Store Connect before trying again.
 - **Sales and finance reports** also need your vendor number, in `ASC_VENDOR_NUMBER`.
