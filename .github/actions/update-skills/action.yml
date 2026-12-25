@@ -1,0 +1,54 @@
+name: Update skills
+description: Opens a pull request in tartinerlabs/skills that moves its submodule of this repository to a release, or updates the one already open.
+
+inputs:
+  tag:
+    description: The release's tag
+    required: true
+  token:
+    description: A token that can write contents and pull requests in tartinerlabs/skills
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        skills=repos/tartinerlabs/skills
+        submodule=plugins/app-store-cli
+        branch=chore/bump-app-store-cli
+
+        release=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+        current=$(gh api "$skills/contents/$submodule?ref=main" --jq .sha)
+        if [ "$current" = "$release" ]; then
+          echo "The skills repository already has $TAG."
+          exit 0
+        fi
+
+        # Mode 160000 is a submodule: an entry that holds only a commit's id.
+        parent=$(gh api "$skills/commits/main" --jq .sha)
+        base=$(gh api "$skills/git/commits/$parent" --jq .tree.sha)
+        tree=$(gh api "$skills/git/trees" -f base_tree="$base" -f "tree[][path]=$submodule" \
+          -f "tree[][mode]=160000" -f "tree[][type]=commit" -f "tree[][sha]=$release" --jq .sha)
+        commit=$(gh api "$skills/git/commits" -f message="chore: bump app-store-cli to $TAG" \
+          -f tree="$tree" -f "parents[]=$parent" --jq .sha)
+
+        # Only this action writes to the branch, so replace what an earlier release left.
+        existing=$(gh api "$skills/git/matching-refs/heads/$branch" --jq ".[] | select(.ref == \"refs/heads/$branch\") | .ref")
+        if [ -n "$existing" ]; then
+          gh api -X PATCH "$skills/git/refs/heads/$branch" -f sha="$commit" -F force=true --silent
+        else
+          gh api "$skills/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent
+        fi
+
+        title="Update the app-store-cli plugin to $TAG"
+        body="- Move the \`$submodule\` submodule to [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)"
+        number=$(gh api "$skills/pulls?state=open&head=tartinerlabs:$branch" --jq '.[0].number // empty')
+        if [ -n "$number" ]; then
+          gh api -X PATCH "$skills/pulls/$number" -f title="$title" -f body="$body" --jq .html_url
+        else
+          gh api "$skills/pulls" -f title="$title" -f body="$body" -f head="$branch" -f base=main --jq .html_url
+        fi
