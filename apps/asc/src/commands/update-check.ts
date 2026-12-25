@@ -14,9 +14,10 @@ const CACHE_PATH = join(homedir(), "Library/Caches/asc/latest-version");
  * Looks for a newer release while a command runs, at most once a day. `stop`
  * ends a check that takes longer than the command, so that nothing waits for
  * it; the next command then tries again. `notice` is the text to show, if any.
+ * Without `fetch`, it only reads what the last check found.
  */
 export function startUpdateCheck(
-  fetch: Fetch,
+  fetch: Fetch | undefined,
   path: string = CACHE_PATH,
   current: string = pkg.version,
 ) {
@@ -30,16 +31,17 @@ export function startUpdateCheck(
   } catch {
     // Never checked before.
   }
-  const done = fresh
-    ? Promise.resolve()
-    : latestVersion(fetch, controller.signal)
-        .then((version) => {
-          latest = version;
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, version ?? "");
-        })
-        // Offline, for example. The command itself is not affected.
-        .catch(() => {});
+  const done =
+    fresh || !fetch
+      ? Promise.resolve()
+      : latestVersion(fetch, controller.signal)
+          .then((version) => {
+            latest = version;
+            mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, version ?? "");
+          })
+          // Offline, for example. The command itself is not affected.
+          .catch(() => {});
   return {
     done,
     stop: () => controller.abort(),
