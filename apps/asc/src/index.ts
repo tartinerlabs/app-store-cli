@@ -11,9 +11,9 @@ import { installDirectory } from "./commands/update.ts";
 let stopUpdateCheck = () => {};
 
 /** For people only: scripts and agents that capture stderr see no notice and make no request. */
-function checkUpdate() {
+function checkUpdate({ cachedOnly }: { cachedOnly: boolean }) {
   if (!process.stderr.isTTY || !installDirectory()) return;
-  const { notice, stop } = startUpdateCheck(fetch);
+  const { notice, stop } = startUpdateCheck(cachedOnly ? undefined : fetch);
   stopUpdateCheck = stop;
   // Last, so a long result does not push it off the screen.
   process.on("exit", () => process.stderr.write(notice() ?? ""));

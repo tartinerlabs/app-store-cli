@@ -58,8 +58,8 @@ export type ProgramOptions = Partial<
   Pick<WaitDependencies, "sleep" | "now"> & { fetch: Fetch }
 > & {
   notaryUpload?: S3Uploader;
-  /** Called before each command except `update` and `completion`; without it, as in tests, nothing is checked. */
-  checkUpdate?: () => void;
+  /** Called before each command except `update` and `completion`, and before help, which makes no request (`cachedOnly`); without it, as in tests, nothing is checked. */
+  checkUpdate?: (options: { cachedOnly: boolean }) => void;
   /** Saves each write that is not a dry run; without it, as in tests, nothing is logged. */
   writeLog?: WriteLogger;
   /** Where `asc login` keeps the key; without it, as in tests, no stored key is read. */

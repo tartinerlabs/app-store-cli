@@ -78,7 +78,12 @@ export function createProgram(
     const skip =
       command.parent === program &&
       ["update", "completion"].includes(command.name());
-    if (!skip) options.checkUpdate?.();
+    if (!skip) options.checkUpdate?.({ cachedOnly: false });
+  });
+  // Help exits without running a command, so preAction never sees it.
+  program.addHelpText("beforeAll", () => {
+    options.checkUpdate?.({ cachedOnly: true });
+    return "";
   });
   const context = createContext(program, getClient, options);
   const { runLocalWrite, fetchUrl } = context;

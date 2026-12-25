@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { Fetch } from "../src/asc/client.ts";
+import { createProgram } from "../src/cli.ts";
 import { startUpdateCheck } from "../src/commands/update-check.ts";
 import { githubReleases } from "./github-releases.ts";
 import { mockClient, runCli } from "./team-harness.ts";
@@ -53,6 +54,17 @@ describe("startUpdateCheck", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("only reads the last result without fetch, however old", async () => {
+    const start = () => startUpdateCheck(undefined, path, "0.45.0");
+    await start().done;
+    expect(start().notice()).toBeUndefined();
+    expect(existsSync(path)).toBe(false);
+
+    await startUpdateCheck(githubReleases("0.46.0"), path, "0.45.0").done;
+    age(25);
+    expect(start().notice()).toContain("0.46.0");
+  });
+
   it("remembers that there is no release", async () => {
     const fetch = githubReleases(undefined);
     const check = startUpdateCheck(fetch, path, "0.45.0");
@@ -94,6 +106,20 @@ describe("the update check", () => {
     await runCli(["update", "--dry-run"], mockClient(), { checkUpdate });
     expect(checkUpdate).not.toHaveBeenCalled();
     await runCli(["apps"], mockClient(), { checkUpdate });
-    expect(checkUpdate).toHaveBeenCalledTimes(1);
+    expect(checkUpdate.mock.calls).toEqual([[{ cachedOnly: false }]]);
   });
+
+  it.each([[[]], [["--help"]], [["testflight"]], [["apps", "--help"]]])(
+    "only reads the last result before help: asc %j",
+    (args) => {
+      const checkUpdate = vi.fn();
+      const program = createProgram(async () => mockClient(), { checkUpdate });
+      const quiet = { writeOut: () => {}, writeErr: () => {} };
+      for (const command of [program, ...program.commands]) {
+        command.exitOverride().configureOutput(quiet);
+      }
+      expect(() => program.parse(args, { from: "user" })).toThrow();
+      expect(checkUpdate.mock.calls).toEqual([[{ cachedOnly: true }]]);
+    },
+  );
 });
