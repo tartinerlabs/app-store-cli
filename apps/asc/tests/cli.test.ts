@@ -1811,6 +1811,47 @@ describe("testflight testers add", () => {
     });
   });
 
+  it("should say who was added and invited when an invitation fails", async () => {
+    const { client, provider } = testflightClient(options);
+    vi.mocked(client.post).mockImplementation(((
+      _path: string,
+      body: unknown,
+    ) =>
+      JSON.stringify(body).includes("bad@example.com")
+        ? Promise.reject(new AscApiError(500, undefined))
+        : Promise.resolve({ data: { id: "NEW1" } })) as AscClient["post"]);
+    const result = await run(
+      [
+        "testflight",
+        "testers",
+        "add",
+        "G1",
+        "--email",
+        `${emails},new@example.com,bad@example.com,last@example.com`,
+      ],
+      provider,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("[unavailable]");
+    expect(result.stderr).toContain(
+      "stopped at bad@example.com; already done: added app@example.com, invited new@example.com.",
+    );
+    expect(client.post).toHaveBeenCalledTimes(3);
+  });
+
+  it("should not claim a partial write when the first invitation fails", async () => {
+    const { client, provider } = testflightClient();
+    vi.mocked(client.post).mockRejectedValue(new AscApiError(500, undefined));
+    const result = await run(
+      ["testflight", "testers", "add", "G1", "--email", "new@example.com"],
+      provider,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("[unavailable]");
+    expect(result.stderr).not.toContain("already done");
+  });
+
   it("should write nothing when everyone is already in the group", async () => {
     const { client, provider } = testflightClient(options);
     const result = await run(
@@ -3356,6 +3397,44 @@ describe("screenshots delete", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[invalid_input]");
     expect(client.get).not.toHaveBeenCalled();
+  });
+
+  it("should name the deleted and remaining placements when it stops partway", async () => {
+    const { client, provider } = screenshotsClient();
+    const get = client.get;
+    client.get = (async (path: string, query?: Record<string, string>) => {
+      const id = /^\/v1\/appAssetLibraryPlacements\/(P\d)$/.exec(path)?.[1];
+      if (!id) return get(path, query);
+      const document = await get<{ data: object }>(
+        "/v1/appAssetLibraryPlacements/P1",
+        query,
+      );
+      return { ...document, data: { ...document.data, id } };
+    }) as AscClient["get"];
+    vi.mocked(client.delete).mockImplementation((path) =>
+      path.endsWith("/P2")
+        ? Promise.reject(new AscApiError(500, undefined))
+        : Promise.resolve(),
+    );
+    const result = await run(
+      ["screenshots", "delete", "P1", "P2", "P3"],
+      provider,
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("[unavailable]");
+    expect(result.stderr).toContain("Deleted 1 of 3 (P1) before P2 failed.");
+    expect(result.stderr).toContain("only the rest: P2 P3");
+    expect(client.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it("should not claim a partial delete when the first one fails", async () => {
+    const { client, provider } = screenshotsClient();
+    vi.mocked(client.delete).mockRejectedValue(new AscApiError(500, undefined));
+    const result = await run(["screenshots", "delete", "P1"], provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("[unavailable]");
+    expect(result.stderr).not.toContain("Deleted");
   });
 
   it("should delete the placement", async () => {

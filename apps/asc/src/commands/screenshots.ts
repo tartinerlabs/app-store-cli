@@ -21,6 +21,7 @@ import {
   NotEditableError,
   NotFoundError,
   UnexpectedResponseError,
+  UploadIncompleteError,
 } from "../utils/errors.ts";
 
 /**
@@ -351,12 +352,20 @@ export async function deleteScreenshots(
   }
   const base = { action: "delete", placements };
   if (input.dryRun) return { dryRun: true, ...base };
+  const deleted: string[] = [];
   for (const { id } of placements) {
-    await client.delete(`/v1/appAssetLibraryPlacements/${id}`);
+    try {
+      await client.delete(`/v1/appAssetLibraryPlacements/${id}`);
+    } catch (error) {
+      if (deleted.length === 0) throw error;
+      // The same command would stop at the first deleted id, so list the rest.
+      const rest = placements.slice(deleted.length).map((item) => item.id);
+      throw new UploadIncompleteError(
+        `Deleted ${deleted.length} of ${placements.length} (${deleted.join(", ")}) before ${id} failed. To finish, run screenshots delete with only the rest: ${rest.join(" ")}`,
+        { cause: error },
+      );
+    }
+    deleted.push(id);
   }
-  return {
-    dryRun: false,
-    ...base,
-    deleted: placements.map(({ id }) => id),
-  };
+  return { dryRun: false, ...base, deleted };
 }
