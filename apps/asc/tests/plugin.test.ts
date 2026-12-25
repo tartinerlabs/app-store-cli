@@ -11,7 +11,9 @@ describe("agent plugin", () => {
   it("has the same details in both manifests and the version of the tools", () => {
     const { $schema, ...portable } = read("plugin.json");
     expect($schema).toBeString();
-    expect(portable).toEqual(read(".claude-plugin/plugin.json"));
+    const { skills, ...claude } = read("skills/.claude-plugin/plugin.json");
+    expect(skills).toEqual(["./asc", "./aso"]);
+    expect(portable).toEqual(claude);
     expect(portable.version).toBe(read("package.json").version);
   });
 });
