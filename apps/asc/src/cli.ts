@@ -1,4 +1,6 @@
+import { describeUpdate, updateRelease } from "@repo/update";
 import { Argument, Command } from "commander";
+import * as z from "zod";
 import pkg from "../../../package.json" with { type: "json" };
 import { registerAgeRating } from "./cli/age-rating.ts";
 import { registerAltDistribution } from "./cli/alt-distribution.ts";
@@ -43,11 +45,6 @@ import { registerVersions } from "./cli/versions.ts";
 import { registerWebhooks } from "./cli/webhooks.ts";
 import { registerXcodeCloud } from "./cli/xcode-cloud.ts";
 import { completionScript, SHELLS, type Shell } from "./commands/completion.ts";
-import {
-  describeUpdate,
-  updateInput,
-  updateRelease,
-} from "./commands/update.ts";
 
 export type { AscClientProvider, ProgramOptions };
 
@@ -131,14 +128,14 @@ export function createProgram(
     .action(async (options, command: Command) => {
       await runLocalWrite(
         command,
-        updateInput,
+        z.object({ dryRun: z.boolean().default(false) }),
         options,
         (input) =>
-          updateRelease(input, fetchUrl, {
+          updateRelease("asc", input, fetchUrl, {
             write: stderr(command),
             live: process.stderr.isTTY,
           }),
-        describeUpdate,
+        (result) => describeUpdate("asc", result),
       );
     });
 

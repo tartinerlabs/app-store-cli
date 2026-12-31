@@ -4,7 +4,8 @@
   "description": "Command-line tools for App Store Connect (asc) and App Store Optimisation (aso).",
   "workspaces": {
     "packages": [
-      "apps/*"
+      "apps/*",
+      "packages/*"
     ],
     "catalog": {
       "commander": "15.1.0",

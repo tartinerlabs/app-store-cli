@@ -8,7 +8,7 @@ minimumReleaseAge = 86400
 # Keep long Markdown tables compact instead of padding every cell
 proseWrap = "never"
 
-# Layers go one way: cli/ uses commands/, which uses asc/. The apps stay apart.
+# Layers go one way: cli/ uses commands/, which uses asc/. The apps stay apart and share packages/.
 [lint.rules]
 "import/no-cycle" = "error"
 "import/no-restricted-paths" = [
@@ -23,6 +23,7 @@ proseWrap = "never"
     { target = "./apps/asc/src/cli", from = "./apps/asc/src/cli.ts" },
     { target = "./apps/asc", from = "./apps/aso" },
     { target = "./apps/aso", from = "./apps/asc" },
+    { target = "./packages", from = "./apps" },
   ] },
 ]
 

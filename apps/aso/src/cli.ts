@@ -1,3 +1,4 @@
+import { describeUpdate, type Fetch, updateRelease } from "@repo/update";
 import { Command } from "commander";
 import * as z from "zod";
 import pkg from "../../../package.json" with { type: "json" };
@@ -5,14 +6,15 @@ import type { AppStoreClient } from "./appstore/client.ts";
 import { competitorsSchema, diffCompetitors } from "./commands/competitors.ts";
 import { lintFolder, lintKeywords, lintSchema } from "./commands/lint.ts";
 import { checkRanks, ranksSchema, readTerms } from "./commands/ranks.ts";
-import { installedAsc, runAscUpdate } from "./commands/update.ts";
 import { classifyError, IncompleteRunError } from "./utils/errors.ts";
 
 export interface ProgramOptions {
   /** Milliseconds since the epoch, for timestamps. */
   now?: () => number;
-  /** The asc that `update` runs; by default the one installed next to this aso. */
-  asc?: string;
+  /** For `update`; the App Store has its own client. */
+  fetch?: Fetch;
+  /** Called before each command except `update`, and before help, which makes no request (`cachedOnly`); without it, as in tests, nothing is checked. */
+  checkUpdate?: (options: { cachedOnly: boolean }) => void;
 }
 
 /** Validates the arguments, ending the command with `[invalid_input]` when they fail. */
@@ -28,11 +30,17 @@ function fail(command: Command, error: unknown): never {
   return command.error(`[${kind}] ${message}`);
 }
 
-/** Writes progress lines to stderr, or to what tests capture. */
-function progress(command: Command) {
-  const write =
+/** Where a command writes progress and notes: stderr, or what tests capture. */
+function stderr(command: Command): (text: string) => void {
+  return (
     command.configureOutput().writeErr ??
-    ((text: string) => process.stderr.write(text));
+    ((text: string) => process.stderr.write(text))
+  );
+}
+
+/** Writes progress lines to stderr. */
+function progress(command: Command) {
+  const write = stderr(command);
   return (line: string) => {
     write(`${line}\n`);
   };
@@ -49,7 +57,7 @@ function print(value: unknown) {
  */
 export function createProgram(
   client: AppStoreClient,
-  { now = Date.now, asc = installedAsc() }: ProgramOptions = {},
+  { now = Date.now, fetch: fetchUrl = fetch, checkUpdate }: ProgramOptions = {},
 ): Command {
   async function run(command: Command, task: () => Promise<unknown>) {
     let result: unknown;
@@ -68,6 +76,14 @@ export function createProgram(
       "App Store keyword checks, rank tracking and competitor listing changes, run from your own machine.",
     )
     .version(pkg.version);
+  program.hook("preAction", (_program, command) => {
+    if (command.name() !== "update") checkUpdate?.({ cachedOnly: false });
+  });
+  // Help exits without running a command, so preAction never sees it.
+  program.addHelpText("beforeAll", () => {
+    checkUpdate?.({ cachedOnly: true });
+    return "";
+  });
 
   program
     .command("keywords")
@@ -206,23 +222,26 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Replace asc and aso with the latest GitHub release, by running the asc update installed next to this aso; does nothing if this is the latest. " +
-        "Prints one line of plain text, not JSON. For release binaries only, not for ones built from source.",
+      "Replace aso and asc with the latest GitHub release, after checking its checksums; does nothing if this is the latest. " +
+        "Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. " +
+        "In a terminal, other commands look for a new release once a day and say when there is one.",
     )
     .option(
       "--dry-run",
       "say which version it would install and where, without changing anything",
     )
     .action(async (options: { dryRun?: boolean }, command: Command) => {
-      if (!asc) {
-        return command.error(
-          "[unavailable] aso update needs the asc that a release installs next to aso, and there is none. If this aso was built from source, update it with git pull, bun install and bun run build. Otherwise install both again: https://github.com/tartinerlabs/app-store-cli#installation",
+      const dryRun = options.dryRun ?? false;
+      const write = stderr(command);
+      const result = await updateRelease("aso", { dryRun }, fetchUrl, {
+        write,
+        live: process.stderr.isTTY,
+      }).catch((error) => fail(command, error));
+      console.log(describeUpdate("aso", result));
+      if (dryRun) {
+        write(
+          "Dry run: nothing was changed. Run the same command without --dry-run to do it.\n",
         );
-      }
-      try {
-        process.exitCode = await runAscUpdate(asc, options.dryRun ?? false);
-      } catch (error) {
-        fail(command, error);
       }
     });
 

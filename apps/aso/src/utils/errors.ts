@@ -1,3 +1,5 @@
+import { UpdateError } from "@repo/update";
+
 type ErrorKind =
   "invalid_input" | "quota" | "unavailable" | "network" | "file" | "unexpected";
 
@@ -96,6 +98,9 @@ export function classifyError(error: unknown): ClassifiedError {
   if (error instanceof IncompleteRunError) {
     const cause = classifyError(error.cause);
     return { ...cause, message: `${cause.message} ${error.message}` };
+  }
+  if (error instanceof UpdateError) {
+    return { kind: "unavailable", message: error.message };
   }
   if (error instanceof StateFileError) {
     return { kind: "file", message: error.message };

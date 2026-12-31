@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs and App Store web pages, no key). Neither imports the other. `README.md` is a short introduction for users; `--help` is the reference for every command.
+A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs and App Store web pages, no key). Neither imports the other; both use `packages/update`, which updates installed releases. `README.md` is a short introduction for users; `--help` is the reference for every command.
 
 **`asc` write commands change the live App Store Connect account at once, without asking.** Add `--dry-run` when trying one out.
 
@@ -23,10 +23,10 @@ bun run build                              # apps/asc/dist/asc and apps/aso/dist
 ```
 
 - The pre-commit hook needs `gitleaks` installed. It type-checks the working tree, not the commit: a broken file you did not stage blocks it, and a commit missing a file it needs passes. Without `bun run prepare`, a new worktree has no hooks and git says nothing. Commit messages are conventional commits with the scope `asc`, `aso` or none.
-- release-please (`release-please-config.json`) keeps a release pull request open with the next version, from the commits since the last release: `fix` raises the patch, `feat` and breaking changes the minor, other types nothing. To release, merge it. `.github/workflows/release.yml` then tags a draft release, builds both tools for Apple silicon, attaches them with `SHA256SUMS` and publishes it. If that build fails, re-run the failed job. `install.sh` and `asc update` (`src/commands/update.ts`) download those asset names, so change them together.
+- release-please (`release-please-config.json`) keeps a release pull request open with the next version, from the commits since the last release: `fix` raises the patch, `feat` and breaking changes the minor, other types nothing. To release, merge it. `.github/workflows/release.yml` then tags a draft release, builds both tools for Apple silicon, attaches them with `SHA256SUMS` and publishes it. If that build fails, re-run the failed job. `install.sh` and `packages/update/src/update.ts` download those asset names, so change them together.
 - The version is in the root `package.json`, `plugin.json`, `skills/.claude-plugin/plugin.json` and `.release-please-manifest.json`. Do not change it by hand. The apps have none of their own and read the root one, because release-please cannot update `bun.lock`.
 - After changing a `package.json`, run `bun install` and commit `bun.lock` too: CI fails on a stale one.
-- `asc update` and the update notice (`src/commands/update-check.ts`) only work in a release binary. A build at `apps/asc/dist/asc`, or a link to it, refuses to update and shows no notice. `aso update` runs the `asc update` installed next to it, and has no notice.
+- `asc update`, `aso update` and the update notice (`packages/update/src/check.ts`) only work in a release binary. A build at `apps/asc/dist/asc` or `apps/aso/dist/aso`, or a link to one, refuses to update and shows no notice.
 
 Prefer Bun's APIs to Node's: `Bun.file` and `Bun.write` for files, `Bun.CryptoHasher` for hashes, `Bun.spawn` for processes. Keep `node:` modules for what Bun has no API for, such as paths, directories and creating a file only if it does not exist (`flag: "wx"`). Some of Node's calls are left on purpose, because Bun 1.5.0 differs: `Bun.write` ignores `mode`, so never write a secret with it, cannot append, and creates missing directories unless given `createPath: false`. `Bun.file().exists()` is false for a directory, and `text()` drops a byte order mark.
 
@@ -82,7 +82,7 @@ What several command groups use lives in `src/asc/`. Reuse these instead of writ
 - `provisioning.ts`: `provisioning`, which wraps every request about certificates, profiles, bundle IDs and devices to say that they need a team key
 - `version-state.ts`: `VERSION_EDITABLE_STATES`, the shorter `APP_INFO_EDITABLE_STATES`, and `readVersionState`. `readVersion` in `src/commands/release.ts` is a different one: it also reads the app, build and phased release.
 
-Lint rules in the root `bunfig.toml` keep the layers one-way: `src/cli/` uses `src/commands/`, which uses `src/asc/`, never the other way, and commands cannot reach the API key or the global `fetch`. The two apps cannot import each other.
+Lint rules in the root `bunfig.toml` keep the layers one-way: `src/cli/` uses `src/commands/`, which uses `src/asc/`, never the other way, and commands cannot reach the API key or the global `fetch`. The two apps cannot import each other, and `packages/` cannot import them.
 
 `versions attach-build` and `versions submit` (`release.ts`) and `versions check` (`version-check.ts`) each have their own checks on the build, so change them together. A new localized listing field has to be added by hand in `metadata.ts` or `app-info.ts`, `metadata-sync.ts` and `metadata-lint.ts` in `src/commands/`, in the wiring in `src/cli/`, in `versions.ts` if `versions create --copy-from` should copy it, and in `version-check.ts` if App Review requires it.
 

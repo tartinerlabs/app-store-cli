@@ -33,7 +33,7 @@ On a Mac with Apple silicon, install both tools into `~/.local/bin`:
 curl -fsSL https://raw.githubusercontent.com/tartinerlabs/app-store-cli/main/install.sh | bash
 ```
 
-`asc update` or `aso update` replaces both with the latest release. In a terminal, `asc` looks for a new release once a day and tells you when there is one.
+`asc update` or `aso update` replaces both with the latest release. In a terminal, both look for a new release once a day and tell you when there is one.
 
 ### From source
 

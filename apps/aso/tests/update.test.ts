@@ -1,79 +1,63 @@
-import {
-  chmod,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import type { Fetch } from "@repo/update";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AppStoreClient } from "../src/appstore/client.ts";
-import { createProgram } from "../src/cli.ts";
-import { installedAsc } from "../src/commands/update.ts";
+import { createProgram, type ProgramOptions } from "../src/cli.ts";
 
-let directory: string;
-let asc: string;
-
-beforeEach(async () => {
-  directory = await realpath(await mkdtemp(join(tmpdir(), "aso-update-")));
-  asc = join(directory, "asc");
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
-afterEach(async () => {
-  process.exitCode = 0;
-  await rm(directory, { recursive: true, force: true });
-});
-
-/** Runs aso update, which makes no request through the client. */
-async function update(args: string[], path?: string) {
+/** Runs aso with a client that no command here should use. */
+async function run(args: string[], options: ProgramOptions) {
   let stderr = "";
-  const program = createProgram({} as AppStoreClient, { asc: path });
-  for (const command of [program, ...program.commands]) {
+  const program = createProgram({} as AppStoreClient, options);
+  const commands = [program];
+  for (const command of commands) commands.push(...command.commands);
+  for (const command of commands) {
     command.exitOverride().configureOutput({
+      writeOut: () => {},
       writeErr: (text) => {
         stderr += text;
       },
     });
   }
   const exitCode = await program
-    .parseAsync(["update", ...args], { from: "user" })
-    .then(() => process.exitCode ?? 0)
+    .parseAsync(args, { from: "user" })
+    .then(() => 0)
     .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
   return { exitCode, stderr };
 }
 
+// packages/update/tests has the tests of the update itself.
 describe("aso update", () => {
-  it("runs asc update and exits with its code", async () => {
-    const calls = join(directory, "calls");
-    await writeFile(asc, `#!/bin/sh\necho "$@" >> "${calls}"\nexit 3\n`);
-    await chmod(asc, 0o755);
+  it("refuses from source, without asking GitHub", async () => {
+    const fetch = vi.fn<Fetch>();
+    for (const args of [["update"], ["update", "--dry-run"]]) {
+      const { exitCode, stderr } = await run(args, { fetch });
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("[unavailable] aso update replaces an aso");
+      expect(stderr).toContain("built from source");
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
 
-    expect((await update([], asc)).exitCode).toBe(3);
-    expect((await update(["--dry-run"], asc)).exitCode).toBe(3);
-    expect(await readFile(calls, "utf8")).toBe("update\nupdate --dry-run\n");
+describe("the update check", () => {
+  it("runs before commands, but not before update", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const checkUpdate = vi.fn();
+    await run(["update", "--dry-run"], { checkUpdate });
+    expect(checkUpdate).not.toHaveBeenCalled();
+    await run(["keywords", "lint", "--keywords", "habit"], { checkUpdate });
+    expect(checkUpdate.mock.calls).toEqual([[{ cachedOnly: false }]]);
   });
 
-  it("reports an asc that cannot be run", async () => {
-    await writeFile(asc, "not executable");
-    const { exitCode, stderr } = await update([], asc);
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("[file]");
-  });
-
-  it("refuses from source", async () => {
-    const { exitCode, stderr } = await update(["--dry-run"]);
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("[unavailable]");
-    expect(stderr).toContain("built from source");
-  });
-
-  it("only takes an asc next to a compiled aso", async () => {
-    const aso = join(directory, "aso");
-    expect(installedAsc(aso, true)).toBeUndefined();
-    await writeFile(asc, "");
-    expect(installedAsc(aso, true)).toBe(asc);
-    expect(installedAsc(aso, false)).toBeUndefined();
-  });
+  it.each([[[]], [["--help"]], [["ranks"]], [["ranks", "--help"]]])(
+    "only reads the last result before help: aso %j",
+    async (args) => {
+      const checkUpdate = vi.fn();
+      await run(args, { checkUpdate });
+      expect(checkUpdate.mock.calls).toEqual([[{ cachedOnly: true }]]);
+    },
+  );
 });
