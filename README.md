@@ -33,7 +33,7 @@ On a Mac with Apple silicon, install both tools into `~/.local/bin`:
 curl -fsSL https://raw.githubusercontent.com/tartinerlabs/app-store-cli/main/install.sh | bash
 ```
 
-`asc update` or `aso update` replaces both with the latest release, or only the one you kept. In a terminal, both look for a new release once a day and tell you when there is one.
+`asc update` and `aso update` each replace only their own tool with its latest release. In a terminal, both look for a new release once a day and tell you when there is one.
 
 ### From source
 
@@ -132,7 +132,7 @@ aso ranks check "habit tracker" streaks --app-id APP_ID --country us,gb --histor
 aso competitors diff APP_ID OTHER_APP_ID --snapshot competitors-us.json
 ```
 
-- `update` replaces `aso`, and `asc` if installed, with the latest release.
+- `update` replaces `aso` with its latest release.
 - `keywords lint` checks a keyword field, or every language of a folder that `asc metadata pull` wrote, against Apple's limits and guidance, offline.
 - `ranks check` finds an app's position in the top 200 for each search and, with `--history`, compares it with the last run. Each rank is saved as it arrives.
 - `competitors diff` reports what changed in other apps' listings since the last run, with `--subtitles` their subtitles too.

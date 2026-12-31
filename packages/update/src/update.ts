@@ -1,18 +1,15 @@
-import { existsSync } from "node:fs";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import pkg from "../../../package.json" with { type: "json" };
 
-// Replaces the installed asc and aso, or the one that is installed, with those
-// of the latest GitHub release, which .github/workflows/release.yml builds. The
-// asset names are set there.
+// Replaces the installed asc or aso, whichever is running, with that of the
+// latest GitHub release, which .github/workflows/release.yml builds. The asset
+// names are set there.
 
 const RELEASES = "https://github.com/tartinerlabs/app-store-cli/releases";
 const PLATFORM = "darwin-arm64";
-const TOOLS = ["aso", "asc"] as const;
-
-/** The tool that is running. */
-export type Tool = (typeof TOOLS)[number];
+/** The tool that is running, and the only one that an update replaces. */
+export type Tool = "asc" | "aso";
 
 /** The part of the global fetch used here, so that tests can pass a fake. */
 export type Fetch = (
@@ -83,25 +80,18 @@ export function isNewer(version: string, current: string): boolean {
 /** Where an update says what it is doing; `live` rewrites one line, for a terminal. */
 export type UpdateProgress = { write: (text: string) => void; live: boolean };
 
-/** "asc and aso", or the one there is. */
-const names = (paths: string[]) =>
-  paths
-    .map((path) => basename(path))
-    .sort()
-    .join(" and ");
-
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /** Downloads the files at the same time, showing how much of them has arrived. */
 async function download(
   fetch: Fetch,
+  tool: Tool,
   version: string,
-  tools: string,
   assets: string[],
   { write, live }: UpdateProgress,
 ): Promise<Uint8Array[]> {
   const signal = AbortSignal.timeout(300_000);
-  write(`Downloading ${tools} ${version}...\n`);
+  write(`Downloading ${tool} ${version}...\n`);
   // Every response first, so that the total is known before the first count.
   const responses = await Promise.all(
     assets.map(async (asset) => {
@@ -161,7 +151,7 @@ async function download(
   }
 }
 
-/** Installs the latest release over the current one, if it is newer: of both tools, or of this one if the other is not next to it. */
+/** Installs the latest release of the tool over the current one, if it is newer. */
 export async function updateRelease(
   tool: Tool,
   input: { dryRun: boolean },
@@ -179,55 +169,40 @@ export async function updateRelease(
   const latest = await latestVersion(fetch);
   const about = { current, latest: latest ?? null, directory };
   if (!latest || !isNewer(latest, current)) {
-    return { dryRun: input.dryRun, ...about, updated: [] };
+    return { dryRun: input.dryRun, ...about, updated: false };
   }
-  // The running tool last: if replacing stops after the other, this one still sees an update to finish.
-  const others = TOOLS.filter(
-    (name) => name !== tool && existsSync(join(directory, name)),
-  );
-  const tools = [...others, tool];
-  const files = tools.map((name) => ({
-    asset: `${name}-${PLATFORM}`,
-    path: join(directory, name),
-    // In the same folder, so that the rename replaces the file in one step.
-    temporary: join(directory, `.${name}-${process.pid}.download`),
-  }));
-  const updated = files.map(({ path }) => path);
-  if (input.dryRun) return { dryRun: true, ...about, updated };
+  if (input.dryRun) return { dryRun: true, ...about, updated: true };
 
-  const [sums, ...contents] = await download(
+  const asset = `${tool}-${PLATFORM}`;
+  const [sums, binary] = await download(
     fetch,
+    tool,
     latest,
-    names(updated),
-    ["SHA256SUMS", ...files.map(({ asset }) => asset)],
+    ["SHA256SUMS", asset],
     progress,
   );
+  const hash = new Bun.CryptoHasher("sha256").update(binary!).digest("hex");
   const lines = new TextDecoder().decode(sums).split("\n");
-  for (const [index, { asset }] of files.entries()) {
-    const hash = new Bun.CryptoHasher("sha256")
-      .update(contents[index]!)
-      .digest("hex");
-    if (!lines.includes(`${hash}  ${asset}`)) {
-      throw new UpdateError(
-        `${asset} of v${latest} does not match its checksum. Nothing was replaced.`,
-      );
-    }
+  if (!lines.includes(`${hash}  ${asset}`)) {
+    throw new UpdateError(
+      `${asset} of v${latest} does not match its checksum. Nothing was replaced.`,
+    );
   }
+  // In the same folder, so that the rename replaces the file in one step.
+  const temporary = join(directory, `.${tool}-${process.pid}.download`);
   try {
-    for (const [index, { temporary }] of files.entries()) {
-      await writeFile(temporary, contents[index]!, { flag: "wx" });
-      await chmod(temporary, 0o755);
-    }
-    // A new file each: writing into the running binary would make macOS kill it.
-    for (const { temporary, path } of files) await rename(temporary, path);
+    await writeFile(temporary, binary!, { flag: "wx" });
+    await chmod(temporary, 0o755);
+    // A new file: writing into the running binary would make macOS kill it.
+    await rename(temporary, join(directory, tool));
   } catch (error) {
     throw new UpdateError(
-      `Could not replace the files in ${directory}: ${error instanceof Error ? error.message : error}. Run ${tool} update again to finish.`,
+      `Could not replace ${tool} in ${directory}: ${error instanceof Error ? error.message : error}.`,
     );
   } finally {
-    for (const { temporary } of files) await rm(temporary, { force: true });
+    await rm(temporary, { force: true });
   }
-  return { dryRun: false, ...about, updated };
+  return { dryRun: false, ...about, updated: true };
 }
 
 /** The line `update` prints: people run it, so it is not JSON. */
@@ -242,8 +217,8 @@ export function describeUpdate(
   }: Awaited<ReturnType<typeof updateRelease>>,
 ): string {
   if (!latest) return "There is no release to update to yet.";
-  if (updated.length > 0) {
-    return `${dryRun ? "Would update" : "Updated"} ${names(updated)} from ${current} to ${latest} in ${directory}.`;
+  if (updated) {
+    return `${dryRun ? "Would update" : "Updated"} ${tool} from ${current} to ${latest} in ${directory}.`;
   }
   return isNewer(current, latest)
     ? `${tool} ${current} is newer than the latest release, ${latest}.`

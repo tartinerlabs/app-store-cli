@@ -33,7 +33,6 @@ main() {
       fail "$tool does not match its checksum. Nothing was installed."
   done
 
-  # asc last: if this stops after aso, the old asc can still finish with asc update.
   for tool in aso asc; do
     chmod 755 "$temporary/$tool-darwin-arm64"
     # Replaces a link itself, not the file it points to.

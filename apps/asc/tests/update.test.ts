@@ -22,7 +22,7 @@ describe("asc update", () => {
       current: "0.45.0",
       latest: "0.46.0",
       directory,
-      updated: [`${directory}/aso`, `${directory}/asc`],
+      updated: true,
     };
     let stderr = "";
     const run = async (dryRun: boolean) => {
@@ -47,7 +47,7 @@ describe("asc update", () => {
         (done) => describeUpdate("asc", done),
       );
     };
-    const versions = `asc and aso from 0.45.0 to 0.46.0 in ${directory}.`;
+    const versions = `asc from 0.45.0 to 0.46.0 in ${directory}.`;
 
     await run(true);
     expect(log.mock.calls).toEqual([[`Would update ${versions}`]]);
