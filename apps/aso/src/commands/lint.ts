@@ -1,4 +1,7 @@
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import * as z from "zod";
+import { StateFileError } from "../utils/errors.ts";
 
 // Limits and rules from Apple's App Store search and product page guidance
 // (developer.apple.com/app-store/search, /app-store/product-page) and the
@@ -19,6 +22,11 @@ const MIN_KEYWORD = 3;
 const MIN_CJK_KEYWORD = 2;
 const CJK =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+// Chinese and Japanese are written without spaces; Korean is not.
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+// Punctuation and symbols, but not # and @, which have their own warning, nor
+// the invisible joiners that some scripts use inside a word.
+const PUNCTUATION = /[^\p{L}\p{N}\p{M}\p{Join_Control}#@]+/u;
 // Apple names "app" as too broad and "the" and "to" as filler; "a", "an",
 // "and" and "of" are the same kind of word.
 const GENERIC_WORDS = new Set(["app", "apps"]);
@@ -50,6 +58,22 @@ function words(text: string): string[] {
   return normalise(text)
     .split(/[\s,]+/)
     .filter((word) => word.length > 0);
+}
+
+/**
+ * A word split at punctuation: "habit-tracker" is "habit" and "tracker". Lone
+ * letters and digits are dropped ("kid's", "e-mail"), unless that leaves
+ * nothing ("r&b", "c++").
+ */
+function parts(word: string): string[] {
+  const kept = word
+    .split(PUNCTUATION)
+    .filter(
+      (part) =>
+        /[\p{L}\p{N}#@]/u.test(part) &&
+        !/^[\p{Script=Latin}\p{N}]$/u.test(part),
+    );
+  return kept.length > 0 ? kept : [word];
 }
 
 /** The singular a simple English plural reduces to, or the word itself. */
@@ -150,18 +174,25 @@ export function lintKeywords(input: LintInput) {
     });
   }
 
-  const listed = new Map<string, string>();
-  for (const word of [
-    ...words(input.name ?? ""),
-    ...words(input.subtitle ?? ""),
-    ...words(input.developer ?? ""),
-  ]) {
-    listed.set(singular(word), word);
-  }
+  const metadata = [input.name, input.subtitle, input.developer]
+    .filter((text) => text !== undefined)
+    .map(normalise);
+  const listed = new Set(
+    metadata
+      .flatMap(words)
+      .flatMap((word) => [word, ...parts(word)])
+      .map(singular),
+  );
+  const isListed = (word: string) => listed.has(singular(word));
+  const isInside = (word: string) =>
+    NO_SPACES.test(word) &&
+    [...word].length >= MIN_CJK_KEYWORD &&
+    metadata.some((text) => text.includes(word));
   const seen = new Map<string, string>();
   const duplicates: string[] = [];
   const plurals: string[] = [];
   const alreadyListed: string[] = [];
+  const insideListed: string[] = [];
   const generic: string[] = [];
   const filler: string[] = [];
   const special: string[] = [];
@@ -174,7 +205,13 @@ export function lintKeywords(input: LintInput) {
     if (earlier === word) duplicates.push(word);
     else if (earlier !== undefined) plurals.push(`${earlier}/${word}`);
     else seen.set(stem, word);
-    if (listed.has(stem)) alreadyListed.push(word);
+    // A word with punctuation is listed only when all of it is: "wi-fi" is not
+    // wasted by "Sci-Fi" in the name.
+    const split = parts(word);
+    if (isListed(word) || split.every(isListed)) alreadyListed.push(word);
+    else if (split.every((part) => isListed(part) || isInside(part))) {
+      insideListed.push(word);
+    }
   }
 
   const warn = (rule: string, message: string, found: string[]) => {
@@ -203,6 +240,11 @@ export function lintKeywords(input: LintInput) {
     alreadyListed,
   );
   warn(
+    "inside-metadata",
+    "These also appear inside the name, subtitle or developer name, so they may be wasted. Apple does not say how it splits Chinese and Japanese text.",
+    insideListed,
+  );
+  warn(
     "generic-word",
     'Apple calls words like "app" too broad to be worth the space.',
     generic,
@@ -222,5 +264,84 @@ export function lintKeywords(input: LintInput) {
     terms: cleanTerms,
     valid: issues.every((issue) => issue.severity !== "error"),
     issues,
+  };
+}
+
+const field = z
+  .string()
+  .nullish()
+  // `asc metadata pull` writes null for an empty field.
+  .transform((text) => text || undefined);
+
+const metadataFileSchema = z.object({
+  keywords: field,
+  name: field,
+  subtitle: field,
+});
+
+async function readMetadata(path: string) {
+  let text: string;
+  try {
+    text = await Bun.file(path).text();
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return undefined;
+    throw error;
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new StateFileError(`${path} is not valid JSON.`);
+  }
+  const parsed = metadataFileSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new StateFileError(`${path}: ${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
+/**
+ * Runs `lintKeywords` on every `<locale>/metadata.json` in a folder that
+ * `asc metadata pull` wrote. An empty keyword field gets a warning here, since
+ * it breaks no limit.
+ */
+export async function lintFolder(dir: string, developer?: string) {
+  const folders = (await readdir(dir, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort();
+  const locales = [];
+  const skipped: string[] = [];
+  for (const locale of folders) {
+    const metadata = await readMetadata(join(dir, locale, "metadata.json"));
+    if (!metadata) {
+      skipped.push(locale);
+      continue;
+    }
+    const { keywords = "", name, subtitle } = metadata;
+    const result = lintKeywords({ keywords, name, subtitle, developer });
+    if (keywords.trim() === "") {
+      result.issues = [
+        ...result.issues.filter((issue) => issue.rule !== "empty-term"),
+        {
+          severity: "warning",
+          rule: "no-keywords",
+          message: "The keyword field is empty or missing.",
+        },
+      ];
+    }
+    locales.push({ locale, ...result });
+  }
+  if (locales.length === 0) {
+    throw new StateFileError(
+      `${dir} has no <locale>/metadata.json. Point --dir at a folder that asc metadata pull wrote.`,
+    );
+  }
+  return {
+    dir,
+    valid: locales.every((locale) => locale.valid),
+    locales,
+    // Folders without a metadata.json.
+    skipped,
   };
 }

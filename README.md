@@ -127,13 +127,14 @@ asc completion fish | source    # ~/.config/fish/config.fish
 
 ```sh
 aso keywords lint --keywords "habit,tracker,routine" --name "Daily"
-aso ranks check "habit tracker" streaks --app-id APP_ID --history ranks-us.jsonl
+aso keywords lint --dir listing
+aso ranks check "habit tracker" streaks --app-id APP_ID --country us,gb --history ranks.jsonl
 aso competitors diff APP_ID OTHER_APP_ID --snapshot competitors-us.json
 ```
 
-- `keywords lint` checks a keyword field against Apple's limits and guidance, offline.
-- `ranks check` finds an app's position in the top 200 for each search and, with `--history`, compares it with the last run.
-- `competitors diff` reports what changed in other apps' listings since the last run.
+- `keywords lint` checks a keyword field, or every language of a folder that `asc metadata pull` wrote, against Apple's limits and guidance, offline.
+- `ranks check` finds an app's position in the top 200 for each search and, with `--history`, compares it with the last run. Each rank is saved as it arrives.
+- `competitors diff` reports what changed in other apps' listings since the last run, with `--subtitles` their subtitles too.
 
 Apple allows about 20 searches and lookups a minute per IP address, so `aso` leaves 3 seconds between requests. Run it on your own machine: shared cloud addresses use up that limit. Ranks come from Apple's public search API and can differ from what a device shows.
 

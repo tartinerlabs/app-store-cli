@@ -3,9 +3,9 @@ import * as z from "zod";
 import pkg from "../../../package.json" with { type: "json" };
 import type { AppStoreClient } from "./appstore/client.ts";
 import { competitorsSchema, diffCompetitors } from "./commands/competitors.ts";
-import { lintKeywords, lintSchema } from "./commands/lint.ts";
-import { checkRanks, ranksSchema } from "./commands/ranks.ts";
-import { classifyError } from "./utils/errors.ts";
+import { lintFolder, lintKeywords, lintSchema } from "./commands/lint.ts";
+import { checkRanks, ranksSchema, readTerms } from "./commands/ranks.ts";
+import { classifyError, IncompleteRunError } from "./utils/errors.ts";
 
 export interface ProgramOptions {
   /** Milliseconds since the epoch, for timestamps. */
@@ -19,13 +19,30 @@ function parseInput<T>(schema: z.ZodType<T>, input: unknown, command: Command) {
   return command.error(`[invalid_input] ${z.prettifyError(parsed.error)}`);
 }
 
+/** Ends the command with `[kind] message` for any error. */
+function fail(command: Command, error: unknown): never {
+  const { kind, message } = classifyError(error);
+  return command.error(`[${kind}] ${message}`);
+}
+
+/** Writes progress lines to stderr, or to what tests capture. */
+function progress(command: Command) {
+  const write =
+    command.configureOutput().writeErr ??
+    ((text: string) => process.stderr.write(text));
+  return (line: string) => {
+    write(`${line}\n`);
+  };
+}
+
 function print(value: unknown) {
   console.log(JSON.stringify(value, null, 2));
 }
 
 /**
- * The command-line program. Results are JSON on stdout; retries and errors go
- * to stderr, and a failure exits with code 1.
+ * The command-line program. Results are JSON on stdout; progress, retries and
+ * errors go to stderr, and a failure exits with code 1. A run that stops part
+ * way still prints what it finished.
  */
 export function createProgram(
   client: AppStoreClient,
@@ -36,8 +53,8 @@ export function createProgram(
     try {
       result = await task();
     } catch (error) {
-      const { kind, message } = classifyError(error);
-      return command.error(`[${kind}] ${message}`);
+      if (error instanceof IncompleteRunError) print(error.partial);
+      return fail(command, error);
     }
     print(result);
   }
@@ -55,11 +72,16 @@ export function createProgram(
     .command("lint")
     .description(
       "Check a keyword field, and optionally the name and subtitle, against App Store Connect's limits " +
-        "and Apple's keyword guidance. Does not look for competitor, trademark or category names. Makes no requests; exits with code 1 when a limit is broken.",
+        "and Apple's keyword guidance. Does not look for competitor, trademark or category names. " +
+        "With --dir, check every language of a listing folder instead. Makes no requests; exits with code 1 when a limit is broken.",
     )
-    .requiredOption(
+    .option(
       "--keywords <text>",
-      'the keyword field, comma-separated (quote it: "habit,tracker,routine")',
+      'the keyword field, comma-separated (quote it: "habit,tracker,routine"); required without --dir',
+    )
+    .option(
+      "--dir <folder>",
+      "a folder that asc metadata pull wrote; checks the keywords, name and subtitle in each <locale>/metadata.json",
     )
     .option("--name <text>", "the app name, to find words repeated from it")
     .option("--subtitle <text>", "the subtitle, to find words repeated from it")
@@ -67,9 +89,22 @@ export function createProgram(
       "--developer <text>",
       "the developer or company name, which Apple also indexes",
     )
-    .action((options: Record<string, string>, command: Command) => {
-      const input = parseInput(lintSchema, options, command);
-      const result = lintKeywords(input);
+    .action(async (options: Record<string, string>, command: Command) => {
+      const { dir, developer, ...fields } = options;
+      if (dir === undefined && fields.keywords === undefined) {
+        command.error("[invalid_input] Give --keywords or --dir.");
+      }
+      if (dir !== undefined && Object.keys(fields).length > 0) {
+        command.error(
+          "[invalid_input] --dir reads the keywords, name and subtitle from the folder, so leave out --keywords, --name and --subtitle.",
+        );
+      }
+      const result =
+        dir === undefined
+          ? lintKeywords(parseInput(lintSchema, options, command))
+          : await lintFolder(dir, developer).catch((error) =>
+              fail(command, error),
+            );
       print(result);
       if (!result.valid) process.exitCode = 1;
     });
@@ -79,25 +114,53 @@ export function createProgram(
     .description("Track where an app ranks in App Store search.")
     .command("check")
     .description(
-      "Search each term in one storefront and report the app's position in the top 200. " +
-        "With --history, compare with the last run and append this one. Positions come from the public " +
+      "Search each term in each storefront and report the app's position in the top 200. " +
+        "With --history, compare with the last run and save each rank as it arrives. Searches are 3 seconds apart, " +
+        "with one line of progress for each on stderr. A run that fails part way prints what it finished and exits with code 1. Positions come from the public " +
         "iTunes Search API and can differ from a signed-in device.",
     )
-    .argument("<terms...>", "search phrases, up to 50 (quote multi-word ones)")
+    .argument(
+      "[terms...]",
+      "search phrases (quote multi-word ones); up to 50 searches a run, counting each term once for each country",
+    )
+    .option(
+      "--terms-file <file>",
+      "a text file with one term on each line, added to any terms given as arguments",
+    )
     .requiredOption("--app-id <id>", "the app's numeric App Store ID")
-    .option("--country <code>", "two-letter storefront code", "us")
+    .option(
+      "--country <codes>",
+      "two-letter storefront codes, comma-separated (us,sg,gb); several group the results under countries",
+      "us",
+    )
     .option(
       "--history <file>",
-      "a JSON Lines file of earlier runs; created when missing",
+      "a JSON Lines file of earlier runs; created when missing, but its folder must exist",
     )
     .action(
       async (
         terms: string[],
-        options: { appId: string; country: string; history?: string },
+        options: {
+          appId: string;
+          country: string;
+          history?: string;
+          termsFile?: string;
+        },
         command: Command,
       ) => {
-        const input = parseInput(ranksSchema, { terms, ...options }, command);
-        await run(command, () => checkRanks(client, input, now));
+        const { appId, country, history, termsFile } = options;
+        const listed =
+          termsFile === undefined
+            ? []
+            : await readTerms(termsFile).catch((error) => fail(command, error));
+        const input = parseInput(
+          ranksSchema,
+          { terms: [...listed, ...terms], appId, countries: country, history },
+          command,
+        );
+        await run(command, () =>
+          checkRanks(client, input, now, progress(command)),
+        );
       },
     );
 
@@ -107,7 +170,8 @@ export function createProgram(
     .command("diff")
     .description(
       "Look up apps' public listings in one storefront, report what changed since the snapshot file " +
-        "was last written, then update it. The first run only records. Subtitles and keyword fields are not public.",
+        "was last written, then update it. The first run only records. The API it reads has no subtitles; " +
+        "--subtitles gets them from the App Store web pages. Keyword fields are not public.",
     )
     .argument("<app-ids...>", "numeric App Store IDs, up to 200")
     .requiredOption(
@@ -115,10 +179,14 @@ export function createProgram(
       "where the previous listings are kept; created when missing, one file per country",
     )
     .option("--country <code>", "two-letter storefront code", "us")
+    .option(
+      "--subtitles",
+      "also compare subtitles, read from each app's App Store web page (3 seconds an app); one that cannot be read is listed in subtitleNotRead",
+    )
     .action(
       async (
         appIds: string[],
-        options: { snapshot: string; country: string },
+        options: { snapshot: string; country: string; subtitles?: boolean },
         command: Command,
       ) => {
         const input = parseInput(
@@ -126,7 +194,9 @@ export function createProgram(
           { appIds, ...options },
           command,
         );
-        await run(command, () => diffCompetitors(client, input, now));
+        await run(command, () =>
+          diffCompetitors(client, input, now, progress(command)),
+        );
       },
     );
 
