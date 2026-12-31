@@ -122,7 +122,7 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Replace asc, and aso if it is installed next to it, with the latest GitHub release, after checking its checksums; does nothing if this is the latest. Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, says which version it would install and where.",
+      "Replace asc with its latest GitHub release, after checking its checksums; does nothing if this is the latest. Leaves aso alone, which has its own update. Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, says which version it would install and where.",
     )
     .option(...DRY_RUN)
     .action(async (options, command: Command) => {

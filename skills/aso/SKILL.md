@@ -20,7 +20,7 @@ Three commands, no key, nothing to break: they only write the files you name. `-
 
 It can't suggest keywords or tell how often a term is searched, and Apple doesn't publish other apps' keyword fields. Their subtitles are public on the App Store web page, and `competitors diff --subtitles` reads them. Bring candidate terms from the user, the app's features and the public names, subtitles and descriptions of similar apps. Don't make up search volumes.
 
-If `aso` is not installed, point the user to the [installation steps](https://github.com/tartinerlabs/app-store-cli#installation). If an option shown here is missing from `--help`, the installed version is older: suggest `aso update`, which also updates an `asc` installed next to it.
+If `aso` is not installed, point the user to the [installation steps](https://github.com/tartinerlabs/app-store-cli#installation). If an option shown here is missing from `--help`, the installed version is older: suggest `aso update`. It leaves `asc` alone, which has its own `asc update`.
 
 ## Checking keywords
 
