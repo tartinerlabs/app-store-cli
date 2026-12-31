@@ -1,24 +1,49 @@
 import { appendFile } from "node:fs/promises";
 import * as z from "zod";
-import { type AppStoreClient, MAX_RESULTS } from "../appstore/client.ts";
+import {
+  type AppStoreClient,
+  MAX_RESULTS,
+  type StoreApp,
+} from "../appstore/client.ts";
 import {
   appIdSchema,
   countrySchema,
   filePathSchema,
   termSchema,
 } from "../schemas/common.ts";
-import { StateFileError } from "../utils/errors.ts";
+import { IncompleteRunError, StateFileError } from "../utils/errors.ts";
 
-// Each term is one search spaced 3s apart, so 50 terms take about 2.5 minutes.
-const MAX_TERMS = 50;
+// Searches are spaced 3s apart, so 50 take about 2.5 minutes.
+const MAX_SEARCHES = 50;
 const TOP_APPS = 3;
 
-export const ranksSchema = z.object({
-  terms: z.array(termSchema).min(1).max(MAX_TERMS),
-  appId: appIdSchema,
-  country: countrySchema,
-  history: filePathSchema.optional(),
-});
+const unique = <T>(items: T[]) => [...new Set(items)];
+
+export const ranksSchema = z
+  .object({
+    terms: z
+      .array(termSchema)
+      .min(1, {
+        message: "Give search terms, or a --terms-file that has some.",
+      })
+      .transform(unique),
+    appId: appIdSchema,
+    countries: z
+      .string()
+      .transform((list) => list.split(","))
+      .pipe(z.array(countrySchema))
+      .transform(unique),
+    history: filePathSchema.optional(),
+  })
+  .refine(
+    ({ terms, countries }) => terms.length * countries.length <= MAX_SEARCHES,
+    {
+      error: ({ input }) => {
+        const { terms, countries } = input as Record<string, unknown[]>;
+        return `One run makes ${MAX_SEARCHES} searches at most, and ${terms?.length} terms in ${countries?.length} countries is more. Split it into several runs.`;
+      },
+    },
+  );
 
 export type RanksInput = z.infer<typeof ranksSchema>;
 
@@ -29,6 +54,18 @@ interface HistoryEntry {
   appId: number;
   term: string;
   rank: number | null;
+  /** Missing, like `top`, from lines written before they were saved. */
+  resultCount?: number;
+  top?: StoreApp[];
+}
+
+interface RankResult {
+  term: string;
+  rank: number | null;
+  previousRank?: number | null;
+  change?: number | null;
+  resultCount: number;
+  top: StoreApp[];
 }
 
 function isEntry(value: unknown): value is HistoryEntry {
@@ -42,11 +79,20 @@ function isEntry(value: unknown): value is HistoryEntry {
   );
 }
 
-/** The latest rank per term for this app and storefront, from a JSON Lines history file. */
+/** The search terms in a file, one on each line. */
+export async function readTerms(path: string): Promise<string[]> {
+  const text = await Bun.file(path).text();
+  return text.split(/\r?\n/).filter((line) => line.trim() !== "");
+}
+
+/** Names a term in one storefront, however it is capitalised. */
+const rankKey = (country: string, term: string) =>
+  `${country} ${term.toLocaleLowerCase()}`;
+
+/** This app's latest rank for each `rankKey`, from a JSON Lines history file. */
 async function previousRanks(
   path: string,
   appId: number,
-  country: string,
 ): Promise<Map<string, number | null>> {
   let text: string;
   try {
@@ -66,66 +112,102 @@ async function previousRanks(
         `${path} line ${index + 1} is not JSON. Point --history at a file this command wrote.`,
       );
     }
-    if (isEntry(entry) && entry.appId === appId && entry.country === country) {
-      latest.set(entry.term.toLocaleLowerCase(), entry.rank);
+    if (isEntry(entry) && entry.appId === appId) {
+      latest.set(rankKey(entry.country, entry.term), entry.rank);
     }
   }
   return latest;
 }
 
 /**
- * Searches each term in one storefront and reports the app's position in
+ * Searches each term in each storefront and reports the app's position in
  * Apple's results (null beyond the top 200), with the change since the last
- * run when a history file is given. Positions come from the public iTunes
- * Search API, which can differ from what a signed-in device shows.
+ * run when a history file is given. Each rank is saved as it arrives, and a run
+ * that fails part way throws what it finished. Positions come from the public
+ * iTunes Search API, which can differ from what a signed-in device shows.
  */
 export async function checkRanks(
   client: AppStoreClient,
   input: RanksInput,
   now: () => number,
+  onProgress: (line: string) => void,
 ) {
-  const terms = [...new Set(input.terms)];
-  const previous = input.history
-    ? await previousRanks(input.history, input.appId, input.country)
-    : undefined;
+  const { terms, appId, countries, history } = input;
+  const previous = history ? await previousRanks(history, appId) : undefined;
+  // Find out that the file cannot be written before the first search.
+  if (history) await appendFile(history, "");
   const checkedAt = new Date(now()).toISOString();
-  const results = [];
-  for (const term of terms) {
-    const apps = await client.search(term, input.country, MAX_RESULTS);
-    const index = apps.findIndex((app) => app.id === input.appId);
-    const rank = index === -1 ? null : index + 1;
-    const before = previous?.get(term.toLocaleLowerCase());
-    results.push({
-      term,
-      rank,
-      ...(previous && {
-        previousRank: before ?? null,
-        change:
-          rank !== null && typeof before === "number" ? before - rank : null,
-      }),
-      resultCount: apps.length,
-      top: apps
-        .slice(0, TOP_APPS)
-        .map(({ id, name, developer }) => ({ id, name, developer })),
-    });
-  }
-  if (input.history) {
-    const lines = results.map((result) =>
-      JSON.stringify({
-        checkedAt,
-        country: input.country,
-        appId: input.appId,
-        term: result.term,
-        rank: result.rank,
-      } satisfies HistoryEntry),
-    );
-    await appendFile(input.history, `${lines.join("\n")}\n`);
-  }
-  return {
-    appId: input.appId,
-    country: input.country,
-    checkedAt,
-    depth: MAX_RESULTS,
-    results,
+  const total = terms.length * countries.length;
+  const byCountry: { country: string; results: RankResult[] }[] = [];
+  let finished = 0;
+  let saved = 0;
+
+  const report = () => {
+    const [only] = byCountry;
+    // One country keeps the flat shape it had before there could be several.
+    return countries.length === 1 && only
+      ? {
+          appId,
+          country: only.country,
+          checkedAt,
+          depth: MAX_RESULTS,
+          results: only.results,
+        }
+      : { appId, checkedAt, depth: MAX_RESULTS, countries: byCountry };
   };
+
+  try {
+    for (const country of countries) {
+      const results: RankResult[] = [];
+      byCountry.push({ country, results });
+      for (const term of terms) {
+        const apps = await client.search(term, country, MAX_RESULTS);
+        const index = apps.findIndex((app) => app.id === appId);
+        const rank = index === -1 ? null : index + 1;
+        const before = previous?.get(rankKey(country, term));
+        const resultCount = apps.length;
+        const top = apps
+          .slice(0, TOP_APPS)
+          .map(({ id, name, developer }) => ({ id, name, developer }));
+        results.push({
+          term,
+          rank,
+          ...(previous && {
+            previousRank: before ?? null,
+            change:
+              rank !== null && typeof before === "number"
+                ? before - rank
+                : null,
+          }),
+          resultCount,
+          top,
+        });
+        finished++;
+        if (history) {
+          const entry: HistoryEntry = {
+            checkedAt,
+            country,
+            appId,
+            term,
+            rank,
+            resultCount,
+            top,
+          };
+          await appendFile(history, `${JSON.stringify(entry)}\n`);
+          saved++;
+        }
+        onProgress(
+          `${finished}/${total} ${countries.length > 1 ? `${country} ` : ""}${term}: ${rank ?? "not in the results"}`,
+        );
+      }
+    }
+  } catch (error) {
+    if (finished === 0) throw error;
+    throw new IncompleteRunError(
+      `Stopped after ${finished} of ${total} searches; their results are on stdout${history ? `, and ${saved} are saved in ${history}` : ""}.`,
+      report(),
+      error,
+    );
+  }
+  return report();
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { createAppStoreClient } from "../src/appstore/client.ts";
-import { AppStoreApiError } from "../src/utils/errors.ts";
+import { AppStoreApiError, PageFormatError } from "../src/utils/errors.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -128,6 +128,72 @@ describe("createAppStoreClient", () => {
 
     await expect(client.search("a", "zz", 10)).rejects.toMatchObject({
       status: 400,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe("subtitle", () => {
+  const page = (
+    lockup: object,
+    info: object[] = [{ summary: "Photo & Video" }],
+  ) =>
+    `<html><script type="application/json" id="serialized-server-data">${JSON.stringify(
+      {
+        data: [
+          { data: { lockup, shelfMapping: { information: { items: info } } } },
+        ],
+      },
+    )}</script></html>`;
+
+  it("should read the subtitle from the app's page, spaced like other requests", async () => {
+    const fetch = stubFetch(
+      () =>
+        new Response(
+          page({ adamId: "7", subtitle: "A & B", developerTagline: "A & B" }),
+        ),
+    );
+    const { client, sleeps } = setup();
+
+    expect(await client.subtitle(7, "gb")).toBe("A & B");
+    await client.subtitle(7, "gb");
+
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://apps.apple.com/gb/app/id7",
+    );
+    expect(sleeps).toEqual([3000]);
+  });
+
+  it("should report no subtitle when the page shows the category instead", async () => {
+    stubFetch(
+      () => new Response(page({ adamId: "7", subtitle: "Photo & Video" })),
+    );
+
+    expect(await setup().client.subtitle(7, "us")).toBe("");
+  });
+
+  it.each([
+    ["has no data", "<html></html>"],
+    [
+      "is another app's",
+      page({ adamId: "8", subtitle: "x", developerTagline: "x" }),
+    ],
+    ["no longer marks subtitles", page({ adamId: "7", subtitle: "Real one" })],
+  ])("should throw when the page %s", async (_, html) => {
+    stubFetch(() => new Response(html));
+
+    await expect(setup().client.subtitle(7, "us")).rejects.toBeInstanceOf(
+      PageFormatError,
+    );
+  });
+
+  it("should not retry a page", async () => {
+    const fetch = stubFetch(() => json({}, 403));
+    const { client, onRetry } = setup();
+
+    await expect(client.subtitle(7, "us")).rejects.toMatchObject({
+      status: 403,
     });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();

@@ -1,3 +1,5 @@
+import { access, constants } from "node:fs/promises";
+import { dirname } from "node:path";
 import * as z from "zod";
 import {
   type AppStoreClient,
@@ -15,6 +17,7 @@ export const competitorsSchema = z.object({
   appIds: z.array(appIdSchema).min(1).max(MAX_LOOKUP_IDS),
   country: countrySchema,
   snapshot: filePathSchema,
+  subtitles: z.boolean().default(false),
 });
 
 export type CompetitorsInput = z.infer<typeof competitorsSchema>;
@@ -32,6 +35,7 @@ const LONG_FIELDS = new Set<keyof StoreListing>([
 ]);
 const TRACKED_FIELDS: (keyof StoreListing)[] = [
   "name",
+  "subtitle",
   "developer",
   "version",
   "versionReleaseDate",
@@ -82,16 +86,39 @@ function shown(field: keyof StoreListing, value: unknown) {
     : value;
 }
 
+/** Sets each listing's subtitle, and returns the ids of those that could not be read. */
+async function readSubtitles(
+  client: AppStoreClient,
+  listings: StoreListing[],
+  country: string,
+  onProgress: (line: string) => void,
+): Promise<number[]> {
+  const unread: number[] = [];
+  for (const [index, listing] of listings.entries()) {
+    let outcome: string;
+    try {
+      listing.subtitle = await client.subtitle(listing.id, country);
+      outcome = listing.subtitle || "no subtitle";
+    } catch (error) {
+      unread.push(listing.id);
+      outcome = `could not read the subtitle (${error instanceof Error ? error.message : String(error)})`;
+    }
+    onProgress(`${index + 1}/${listings.length} ${listing.name}: ${outcome}`);
+  }
+  return unread;
+}
+
 /**
  * Looks up the apps' public listings in one storefront, reports what changed
  * since the snapshot file was last written, then replaces the snapshot. The
- * first run only records. Subtitles and keyword fields are not in Apple's
- * public data, so they cannot be compared.
+ * first run only records. Apple's Lookup API has no subtitles, so `subtitles`
+ * reads them from the apps' web pages. Keyword fields are not public.
  */
 export async function diffCompetitors(
   client: AppStoreClient,
   input: CompetitorsInput,
   now: () => number,
+  onProgress: (line: string) => void,
 ) {
   const ids = [...new Set(input.appIds)];
   const previous = await readSnapshot(input.snapshot);
@@ -100,15 +127,31 @@ export async function diffCompetitors(
       `${input.snapshot} holds the ${previous.country} storefront, not ${input.country}. Use one snapshot file per country.`,
     );
   }
+  // Before any request: reading the subtitles of many apps takes minutes.
+  await access(
+    previous ? input.snapshot : dirname(input.snapshot),
+    constants.W_OK,
+  );
   const listings = await client.lookup(ids, input.country);
   const before = new Map(previous?.apps.map((app) => [app.id, app]));
+  const unread = input.subtitles
+    ? await readSubtitles(client, listings, input.country, onProgress)
+    : [];
+  // Keep the last known subtitle when it was not read this time, so the next
+  // run that reads it still finds a change.
+  for (const listing of listings) {
+    listing.subtitle ??= before.get(listing.id)?.subtitle;
+  }
   const found = new Set(listings.map((app) => app.id));
 
   const apps = listings.map((listing) => {
     const old = before.get(listing.id);
     if (!old) return { id: listing.id, name: listing.name, status: "new" };
     const changes = TRACKED_FIELDS.filter(
-      (field) => old[field] !== listing[field],
+      (field) =>
+        old[field] !== listing[field] &&
+        // Read for the first time, so there is nothing to compare with.
+        !(field === "subtitle" && old.subtitle === undefined),
     ).map((field) => ({
       field,
       before: shown(field, old[field]),
@@ -135,5 +178,7 @@ export async function diffCompetitors(
     apps,
     // Not in this storefront, or removed from sale.
     notFound: ids.filter((id) => !found.has(id)),
+    // Found, but the subtitle could not be read from the web page.
+    ...(input.subtitles && { subtitleNotRead: unread }),
   };
 }

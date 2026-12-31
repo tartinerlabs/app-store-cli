@@ -12,9 +12,29 @@ export class AppStoreApiError extends Error {
   }
 }
 
-/** Thrown when a history or snapshot file cannot be used. */
+/** Thrown when an App Store web page is not laid out as expected. */
+export class PageFormatError extends Error {
+  override name = "PageFormatError";
+
+  constructor() {
+    super("The App Store page has no subtitle data in the expected place");
+  }
+}
+
+/** Thrown when a file the user named cannot be used. */
 export class StateFileError extends Error {
   override name = "StateFileError";
+}
+
+/** Thrown when a run stops part way; `cause` is why, `partial` is what it finished. */
+export class IncompleteRunError extends Error {
+  override name = "IncompleteRunError";
+  readonly partial: unknown;
+
+  constructor(message: string, partial: unknown, cause: unknown) {
+    super(message, { cause });
+    this.partial = partial;
+  }
 }
 
 interface ClassifiedError {
@@ -35,7 +55,15 @@ const NETWORK_CODES = new Set([
   "UND_ERR_SOCKET",
 ]);
 
-const FILE_CODES = new Set(["EACCES", "EPERM", "EISDIR", "ENOTDIR", "EROFS"]);
+const FILE_CODES = new Set([
+  "EACCES",
+  "EPERM",
+  "EISDIR",
+  "ENOENT",
+  "ENOSPC",
+  "ENOTDIR",
+  "EROFS",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -65,6 +93,10 @@ export function isRetryable(error: unknown): boolean {
 
 /** Classify any error from the App Store or the local files into an actionable message. */
 export function classifyError(error: unknown): ClassifiedError {
+  if (error instanceof IncompleteRunError) {
+    const cause = classifyError(error.cause);
+    return { ...cause, message: `${cause.message} ${error.message}` };
+  }
   if (error instanceof StateFileError) {
     return { kind: "file", message: error.message };
   }
@@ -108,6 +140,13 @@ export function classifyError(error: unknown): ClassifiedError {
     };
   }
   const file = errorCode(error, FILE_CODES);
+  if (file === "ENOENT") {
+    return {
+      kind: "file",
+      message:
+        "The file or its folder does not exist (ENOENT). Check the path, and create the folder first.",
+    };
+  }
   if (file) {
     return {
       kind: "file",

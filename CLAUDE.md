@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs, no key). Neither imports the other. `README.md` is a short introduction for users; `--help` is the reference for every command.
+A Bun workspace with two Commander command-line tools that run on the user's own machine and print JSON: `apps/asc` (App Store Connect, with the user's API key) and `apps/aso` (offline keyword checks, and rank and competitor checks through Apple's public iTunes APIs and App Store web pages, no key). Neither imports the other. `README.md` is a short introduction for users; `--help` is the reference for every command.
 
 **`asc` write commands change the live App Store Connect account at once, without asking.** Add `--dry-run` when trying one out.
 
@@ -111,7 +111,7 @@ Tests need no key and no network. They run `createProgram` with a mocked client 
 
 ## How `aso` works
 
-`createProgram(client, { now })` in `apps/aso/src/cli.ts` wires `keywords lint` (no requests), `ranks check` and `competitors diff`. Tests mock `AppStoreClient` (`src/appstore/client.ts`), which leaves 3 seconds between requests to stay under Apple's limit of about 20 a minute per IP, and retries after 60 and 120 seconds. It has its own `src/utils/errors.ts`.
+`createProgram(client, { now })` in `apps/aso/src/cli.ts` wires `keywords lint` (no requests), `ranks check` and `competitors diff`. Tests mock `AppStoreClient` (`src/appstore/client.ts`), which leaves 3 seconds between requests to stay under Apple's limit of about 20 a minute per IP, and retries searches and lookups after 60 and 120 seconds. `subtitle` reads the App Store web page, which is not a documented API: `parseSubtitle` throws on anything it does not recognise, so that a changed page is never reported as a removed subtitle. It has its own `src/utils/errors.ts`.
 
 ## Agent skills
 
