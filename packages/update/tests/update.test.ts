@@ -64,6 +64,28 @@ describe("updateRelease", () => {
     }
   });
 
+  it("leaves out a tool that is not installed", async () => {
+    await rm(join(directory, "asc"));
+    const fetch = githubReleases("0.46.0", { "asc-darwin-arm64": undefined });
+    let text = "";
+    const write = (part: string) => {
+      text += part;
+    };
+    const result = await updateRelease(
+      "aso",
+      { dryRun: false },
+      fetch,
+      { write, live: false },
+      directory,
+      "0.45.0",
+    );
+    expect(text).toContain("Downloading aso 0.46.0...");
+    expect(describeUpdate("aso", result)).toBe(
+      `Updated aso from 0.45.0 to 0.46.0 in ${directory}.`,
+    );
+    expect(await readdir(directory)).toEqual(["aso"]);
+  });
+
   it("downloads nothing with --dry-run", async () => {
     const fetch = githubReleases("0.46.0");
     const result = await update(fetch, "0.45.0", true);
@@ -284,6 +306,7 @@ describe("updateRelease", () => {
     expect(await readFile(join(directory, "aso"), "utf8")).toBe("old aso");
 
     await rm(join(directory, "asc"), { recursive: true });
+    await writeFile(join(directory, "asc"), "old asc");
     expect((await run("aso")).updated).toEqual([
       join(directory, "asc"),
       join(directory, "aso"),

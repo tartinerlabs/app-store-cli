@@ -222,7 +222,7 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Replace aso and asc with the latest GitHub release, after checking its checksums; does nothing if this is the latest. " +
+      "Replace aso, and asc if it is installed next to it, with the latest GitHub release, after checking its checksums; does nothing if this is the latest. " +
         "Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. " +
         "In a terminal, other commands look for a new release once a day and say when there is one.",
     )

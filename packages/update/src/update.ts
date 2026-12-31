@@ -1,9 +1,11 @@
+import { existsSync } from "node:fs";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import pkg from "../../../package.json" with { type: "json" };
 
-// Replaces the installed asc and aso with those of the latest GitHub release,
-// which .github/workflows/release.yml builds. The asset names are set there.
+// Replaces the installed asc and aso, or the one that is installed, with those
+// of the latest GitHub release, which .github/workflows/release.yml builds. The
+// asset names are set there.
 
 const RELEASES = "https://github.com/tartinerlabs/app-store-cli/releases";
 const PLATFORM = "darwin-arm64";
@@ -81,17 +83,25 @@ export function isNewer(version: string, current: string): boolean {
 /** Where an update says what it is doing; `live` rewrites one line, for a terminal. */
 export type UpdateProgress = { write: (text: string) => void; live: boolean };
 
+/** "asc and aso", or the one there is. */
+const names = (paths: string[]) =>
+  paths
+    .map((path) => basename(path))
+    .sort()
+    .join(" and ");
+
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /** Downloads the files at the same time, showing how much of them has arrived. */
 async function download(
   fetch: Fetch,
   version: string,
+  tools: string,
   assets: string[],
   { write, live }: UpdateProgress,
 ): Promise<Uint8Array[]> {
   const signal = AbortSignal.timeout(300_000);
-  write(`Downloading asc and aso ${version}...\n`);
+  write(`Downloading ${tools} ${version}...\n`);
   // Every response first, so that the total is known before the first count.
   const responses = await Promise.all(
     assets.map(async (asset) => {
@@ -151,7 +161,7 @@ async function download(
   }
 }
 
-/** Installs the latest release of both tools over the current one, if it is newer. */
+/** Installs the latest release over the current one, if it is newer: of both tools, or of this one if the other is not next to it. */
 export async function updateRelease(
   tool: Tool,
   input: { dryRun: boolean },
@@ -172,7 +182,10 @@ export async function updateRelease(
     return { dryRun: input.dryRun, ...about, updated: [] };
   }
   // The running tool last: if replacing stops after the other, this one still sees an update to finish.
-  const tools = [...TOOLS.filter((name) => name !== tool), tool];
+  const others = TOOLS.filter(
+    (name) => name !== tool && existsSync(join(directory, name)),
+  );
+  const tools = [...others, tool];
   const files = tools.map((name) => ({
     asset: `${name}-${PLATFORM}`,
     path: join(directory, name),
@@ -185,6 +198,7 @@ export async function updateRelease(
   const [sums, ...contents] = await download(
     fetch,
     latest,
+    names(updated),
     ["SHA256SUMS", ...files.map(({ asset }) => asset)],
     progress,
   );
@@ -229,7 +243,7 @@ export function describeUpdate(
 ): string {
   if (!latest) return "There is no release to update to yet.";
   if (updated.length > 0) {
-    return `${dryRun ? "Would update" : "Updated"} asc and aso from ${current} to ${latest} in ${directory}.`;
+    return `${dryRun ? "Would update" : "Updated"} ${names(updated)} from ${current} to ${latest} in ${directory}.`;
   }
   return isNewer(current, latest)
     ? `${tool} ${current} is newer than the latest release, ${latest}.`
