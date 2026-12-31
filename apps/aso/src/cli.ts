@@ -5,11 +5,14 @@ import type { AppStoreClient } from "./appstore/client.ts";
 import { competitorsSchema, diffCompetitors } from "./commands/competitors.ts";
 import { lintFolder, lintKeywords, lintSchema } from "./commands/lint.ts";
 import { checkRanks, ranksSchema, readTerms } from "./commands/ranks.ts";
+import { installedAsc, runAscUpdate } from "./commands/update.ts";
 import { classifyError, IncompleteRunError } from "./utils/errors.ts";
 
 export interface ProgramOptions {
   /** Milliseconds since the epoch, for timestamps. */
   now?: () => number;
+  /** The asc that `update` runs; by default the one installed next to this aso. */
+  asc?: string;
 }
 
 /** Validates the arguments, ending the command with `[invalid_input]` when they fail. */
@@ -40,13 +43,13 @@ function print(value: unknown) {
 }
 
 /**
- * The command-line program. Results are JSON on stdout; progress, retries and
+ * The command-line program. Results are JSON on stdout, except from update; progress, retries and
  * errors go to stderr, and a failure exits with code 1. A run that stops part
  * way still prints what it finished.
  */
 export function createProgram(
   client: AppStoreClient,
-  { now = Date.now }: ProgramOptions = {},
+  { now = Date.now, asc = installedAsc() }: ProgramOptions = {},
 ): Command {
   async function run(command: Command, task: () => Promise<unknown>) {
     let result: unknown;
@@ -199,6 +202,29 @@ export function createProgram(
         );
       },
     );
+
+  program
+    .command("update")
+    .description(
+      "Replace asc and aso with the latest GitHub release, by running the asc update installed next to this aso; does nothing if this is the latest. " +
+        "Prints one line of plain text, not JSON. For release binaries only, not for ones built from source.",
+    )
+    .option(
+      "--dry-run",
+      "say which version it would install and where, without changing anything",
+    )
+    .action(async (options: { dryRun?: boolean }, command: Command) => {
+      if (!asc) {
+        return command.error(
+          "[unavailable] aso update needs the asc that a release installs next to aso, and there is none. If this aso was built from source, update it with git pull, bun install and bun run build. Otherwise install both again: https://github.com/tartinerlabs/app-store-cli#installation",
+        );
+      }
+      try {
+        process.exitCode = await runAscUpdate(asc, options.dryRun ?? false);
+      } catch (error) {
+        fail(command, error);
+      }
+    });
 
   return program;
 }
