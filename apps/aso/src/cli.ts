@@ -1,3 +1,4 @@
+import { describeUpdate, type Fetch, updateRelease } from "@repo/update";
 import { Command } from "commander";
 import * as z from "zod";
 import pkg from "../../../package.json" with { type: "json" };
@@ -10,6 +11,10 @@ import { classifyError, IncompleteRunError } from "./utils/errors.ts";
 export interface ProgramOptions {
   /** Milliseconds since the epoch, for timestamps. */
   now?: () => number;
+  /** For `update`; the App Store has its own client. */
+  fetch?: Fetch;
+  /** Called before each command except `update`, and before help, which makes no request (`cachedOnly`); without it, as in tests, nothing is checked. */
+  checkUpdate?: (options: { cachedOnly: boolean }) => void;
 }
 
 /** Validates the arguments, ending the command with `[invalid_input]` when they fail. */
@@ -25,11 +30,17 @@ function fail(command: Command, error: unknown): never {
   return command.error(`[${kind}] ${message}`);
 }
 
-/** Writes progress lines to stderr, or to what tests capture. */
-function progress(command: Command) {
-  const write =
+/** Where a command writes progress and notes: stderr, or what tests capture. */
+function stderr(command: Command): (text: string) => void {
+  return (
     command.configureOutput().writeErr ??
-    ((text: string) => process.stderr.write(text));
+    ((text: string) => process.stderr.write(text))
+  );
+}
+
+/** Writes progress lines to stderr. */
+function progress(command: Command) {
+  const write = stderr(command);
   return (line: string) => {
     write(`${line}\n`);
   };
@@ -40,13 +51,13 @@ function print(value: unknown) {
 }
 
 /**
- * The command-line program. Results are JSON on stdout; progress, retries and
+ * The command-line program. Results are JSON on stdout, except from update; progress, retries and
  * errors go to stderr, and a failure exits with code 1. A run that stops part
  * way still prints what it finished.
  */
 export function createProgram(
   client: AppStoreClient,
-  { now = Date.now }: ProgramOptions = {},
+  { now = Date.now, fetch: fetchUrl = fetch, checkUpdate }: ProgramOptions = {},
 ): Command {
   async function run(command: Command, task: () => Promise<unknown>) {
     let result: unknown;
@@ -65,6 +76,14 @@ export function createProgram(
       "App Store keyword checks, rank tracking and competitor listing changes, run from your own machine.",
     )
     .version(pkg.version);
+  program.hook("preAction", (_program, command) => {
+    if (command.name() !== "update") checkUpdate?.({ cachedOnly: false });
+  });
+  // Help exits without running a command, so preAction never sees it.
+  program.addHelpText("beforeAll", () => {
+    checkUpdate?.({ cachedOnly: true });
+    return "";
+  });
 
   program
     .command("keywords")
@@ -199,6 +218,32 @@ export function createProgram(
         );
       },
     );
+
+  program
+    .command("update")
+    .description(
+      "Replace aso, and asc if it is installed next to it, with the latest GitHub release, after checking its checksums; does nothing if this is the latest. " +
+        "Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. " +
+        "In a terminal, other commands look for a new release once a day and say when there is one.",
+    )
+    .option(
+      "--dry-run",
+      "say which version it would install and where, without changing anything",
+    )
+    .action(async (options: { dryRun?: boolean }, command: Command) => {
+      const dryRun = options.dryRun ?? false;
+      const write = stderr(command);
+      const result = await updateRelease("aso", { dryRun }, fetchUrl, {
+        write,
+        live: process.stderr.isTTY,
+      }).catch((error) => fail(command, error));
+      console.log(describeUpdate("aso", result));
+      if (dryRun) {
+        write(
+          "Dry run: nothing was changed. Run the same command without --dry-run to do it.\n",
+        );
+      }
+    });
 
   return program;
 }

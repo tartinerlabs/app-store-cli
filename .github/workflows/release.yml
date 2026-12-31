@@ -45,7 +45,7 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: bun run build
-      # `asc update` downloads these names (apps/asc/src/commands/update.ts).
+      # `asc update` and `aso update` download these names (packages/update/src/update.ts).
       - name: Check and name the binaries
         run: |
           mkdir release
@@ -57,7 +57,7 @@ jobs:
             [ "v$("$binary" --version)" = "$TAG" ]
           done
           cd release && shasum -a 256 asc-darwin-arm64 aso-darwin-arm64 > SHA256SUMS
-      # Published last, so `asc update` never finds a release without its binaries.
+      # Published last, so an update never finds a release without its binaries.
       - run: |
           gh release upload "$TAG" --clobber release/*
           gh release edit "$TAG" --draft=false --latest

@@ -1,0 +1,11 @@
+{
+  "name": "@repo/update",
+  "private": true,
+  "description": "Updates installed releases of asc and aso, and tells when there is a new one.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/update.ts",
+    "./check": "./src/check.ts"
+  }
+}

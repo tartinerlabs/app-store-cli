@@ -18,6 +18,7 @@
         "asc": "dist/asc",
       },
       "dependencies": {
+        "@repo/update": "workspace:*",
         "commander": "catalog:",
         "zod": "catalog:",
       },
@@ -28,9 +29,13 @@
         "aso": "dist/aso",
       },
       "dependencies": {
+        "@repo/update": "workspace:*",
         "commander": "catalog:",
         "zod": "catalog:",
       },
+    },
+    "packages/update": {
+      "name": "@repo/update",
     },
   },
   "catalog": {
@@ -79,6 +84,8 @@
     "@conventional-changelog/git-client": ["@conventional-changelog/git-client@3.2.1", "", { "dependencies": { "@simple-libs/child-process-utils": "^2.0.0", "@simple-libs/stream-utils": "^2.0.1", "verkit": "^0.5.0" }, "peerDependencies": { "conventional-commits-filter": "^6.0.1", "conventional-commits-parser": "^7.1.6" }, "optionalPeers": ["conventional-commits-filter", "conventional-commits-parser"] }, "sha512-g1CPcBO0NroS+gKeVqdFsLBwc4CJ2R8h9ZF8QgJi1Ou4UA3WDrSe6X/lc++YAlg+plU8NYSWPqXFambHZGvIVw=="],
 
     "@conventional-changelog/template": ["@conventional-changelog/template@1.4.2", "", {}, "sha512-yi7WlxTPq/SzXDCAKAo5IaaacwUh7qiWyosGKbnBrSUIs3gh/ygQ4kV1AQ7OoVDQBF9qmwGxpfvyEosws9abKQ=="],
+
+    "@repo/update": ["@repo/update@workspace:packages/update"],
 
     "@simple-libs/child-process-utils": ["@simple-libs/child-process-utils@2.0.0", "", { "dependencies": { "@simple-libs/stream-utils": "^2.0.0" } }, "sha512-dvNoRKLijXnD0XoJAz94pbNuB5GQgDr55UhpSPhffDkTT0Cmcqh9jSCOtwfT2d4H6MI9E7c4SgtMuJXZ6F3c6A=="],
 

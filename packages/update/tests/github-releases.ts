@@ -1,5 +1,5 @@
 import { vi } from "bun:test";
-import type { Fetch } from "../src/asc/client.ts";
+import type { Fetch } from "../src/update.ts";
 
 const RELEASES = "https://github.com/tartinerlabs/app-store-cli/releases";
 

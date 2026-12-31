@@ -1,4 +1,6 @@
+import { describeUpdate, updateRelease } from "@repo/update";
 import { Argument, Command } from "commander";
+import * as z from "zod";
 import pkg from "../../../package.json" with { type: "json" };
 import { registerAgeRating } from "./cli/age-rating.ts";
 import { registerAltDistribution } from "./cli/alt-distribution.ts";
@@ -43,11 +45,6 @@ import { registerVersions } from "./cli/versions.ts";
 import { registerWebhooks } from "./cli/webhooks.ts";
 import { registerXcodeCloud } from "./cli/xcode-cloud.ts";
 import { completionScript, SHELLS, type Shell } from "./commands/completion.ts";
-import {
-  describeUpdate,
-  updateInput,
-  updateRelease,
-} from "./commands/update.ts";
 
 export type { AscClientProvider, ProgramOptions };
 
@@ -125,20 +122,20 @@ export function createProgram(
   program
     .command("update")
     .description(
-      "Replace asc and aso with the latest GitHub release, after checking its checksums; does nothing if this is the latest. Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, says which version it would install and where.",
+      "Replace asc, and aso if it is installed next to it, with the latest GitHub release, after checking its checksums; does nothing if this is the latest. Prints one line of plain text, not JSON. For release binaries only, not for ones built from source. In a terminal, other commands look for a new release once a day and say when there is one. With --dry-run, says which version it would install and where.",
     )
     .option(...DRY_RUN)
     .action(async (options, command: Command) => {
       await runLocalWrite(
         command,
-        updateInput,
+        z.object({ dryRun: z.boolean().default(false) }),
         options,
         (input) =>
-          updateRelease(input, fetchUrl, {
+          updateRelease("asc", input, fetchUrl, {
             write: stderr(command),
             live: process.stderr.isTTY,
           }),
-        describeUpdate,
+        (result) => describeUpdate("asc", result),
       );
     });
 

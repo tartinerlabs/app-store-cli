@@ -1,28 +1,41 @@
+import { existsSync } from "node:fs";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import * as z from "zod";
-import pkg from "../../../../package.json" with { type: "json" };
-import type { Fetch } from "../asc/client.ts";
-import { LocalCommandError } from "../utils/errors.ts";
+import pkg from "../../../package.json" with { type: "json" };
 
-// Replaces the installed asc and aso with those of the latest GitHub release,
-// which .github/workflows/release.yml builds. The asset names are set there.
+// Replaces the installed asc and aso, or the one that is installed, with those
+// of the latest GitHub release, which .github/workflows/release.yml builds. The
+// asset names are set there.
 
 const RELEASES = "https://github.com/tartinerlabs/app-store-cli/releases";
 const PLATFORM = "darwin-arm64";
-/** asc last: if replacing stops after aso, the old asc still sees an update to finish. */
-const TOOLS = ["aso", "asc"];
+const TOOLS = ["aso", "asc"] as const;
 
-/** The folder a release of asc is installed in, or undefined for one built in a clone or run from source. */
+/** The tool that is running. */
+export type Tool = (typeof TOOLS)[number];
+
+/** The part of the global fetch used here, so that tests can pass a fake. */
+export type Fetch = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
+/** Thrown when an update cannot be checked for or installed; its message says what to do. */
+export class UpdateError extends Error {
+  override name = "UpdateError";
+}
+
+/** The folder a release of the tool is installed in, or undefined for one built in a clone or run from source. */
 export function installDirectory(
+  tool: Tool,
   execPath: string = process.execPath,
   standalone: boolean = Bun.isStandaloneExecutable,
   platform = `${process.platform}-${process.arch}`,
 ): string | undefined {
   if (!standalone || platform !== PLATFORM) return;
   // process.execPath has symlinks resolved, so a link to a clone's build counts as that build.
-  if (basename(execPath) !== "asc") return;
-  if (execPath.endsWith("/apps/asc/dist/asc")) return;
+  if (basename(execPath) !== tool) return;
+  if (execPath.endsWith(`/apps/${tool}/dist/${tool}`)) return;
   return dirname(execPath);
 }
 
@@ -34,7 +47,7 @@ async function request(
   try {
     return await fetch(url, init);
   } catch {
-    throw new LocalCommandError(
+    throw new UpdateError(
       "Could not reach GitHub for the latest release. Check connectivity and retry.",
     );
   }
@@ -56,7 +69,7 @@ export async function latestVersion(
   if (location === RELEASES) return;
   const version = location?.match(/\/releases\/tag\/v(\d+\.\d+\.\d+)$/)?.[1];
   if (!version) {
-    throw new LocalCommandError(
+    throw new UpdateError(
       `GitHub did not name the latest release (HTTP ${response.status}). Retry shortly.`,
     );
   }
@@ -67,8 +80,15 @@ export function isNewer(version: string, current: string): boolean {
   return Bun.semver.order(version, current) > 0;
 }
 
-/** Where `asc update` says what it is doing; `live` rewrites one line, for a terminal. */
+/** Where an update says what it is doing; `live` rewrites one line, for a terminal. */
 export type UpdateProgress = { write: (text: string) => void; live: boolean };
+
+/** "asc and aso", or the one there is. */
+const names = (paths: string[]) =>
+  paths
+    .map((path) => basename(path))
+    .sort()
+    .join(" and ");
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
@@ -76,11 +96,12 @@ const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 async function download(
   fetch: Fetch,
   version: string,
+  tools: string,
   assets: string[],
   { write, live }: UpdateProgress,
 ): Promise<Uint8Array[]> {
   const signal = AbortSignal.timeout(300_000);
-  write(`Downloading asc and aso ${version}...\n`);
+  write(`Downloading ${tools} ${version}...\n`);
   // Every response first, so that the total is known before the first count.
   const responses = await Promise.all(
     assets.map(async (asset) => {
@@ -90,7 +111,7 @@ async function download(
         { signal },
       );
       if (!response.ok) {
-        throw new LocalCommandError(
+        throw new UpdateError(
           `Could not download ${asset} of v${version} (HTTP ${response.status}). Nothing was replaced.`,
         );
       }
@@ -125,7 +146,7 @@ async function download(
             show();
           }
         } catch {
-          throw new LocalCommandError(
+          throw new UpdateError(
             `The download of ${asset} stopped partway. Nothing was replaced; retry.`,
           );
         }
@@ -140,19 +161,18 @@ async function download(
   }
 }
 
-export const updateInput = z.object({ dryRun: z.boolean().default(false) });
-
-/** Installs the latest release over the current one, if it is newer. */
+/** Installs the latest release over the current one, if it is newer: of both tools, or of this one if the other is not next to it. */
 export async function updateRelease(
-  input: z.output<typeof updateInput>,
+  tool: Tool,
+  input: { dryRun: boolean },
   fetch: Fetch,
   progress: UpdateProgress,
-  directory: string | undefined = installDirectory(),
+  directory: string | undefined = installDirectory(tool),
   current: string = pkg.version,
 ) {
   if (!directory) {
-    throw new LocalCommandError(
-      `asc update replaces an asc installed from a release, on a Mac with Apple silicon. This one was built from source: update it with git pull, bun install and bun run build, or install a release from ${RELEASES}.`,
+    throw new UpdateError(
+      `${tool} update replaces an ${tool} installed from a release, on a Mac with Apple silicon. This one was built from source: update it with git pull, bun install and bun run build, or install a release from ${RELEASES}.`,
     );
   }
   progress.write("Checking for the latest release...\n");
@@ -161,11 +181,16 @@ export async function updateRelease(
   if (!latest || !isNewer(latest, current)) {
     return { dryRun: input.dryRun, ...about, updated: [] };
   }
-  const files = TOOLS.map((tool) => ({
-    asset: `${tool}-${PLATFORM}`,
-    path: join(directory, tool),
+  // The running tool last: if replacing stops after the other, this one still sees an update to finish.
+  const others = TOOLS.filter(
+    (name) => name !== tool && existsSync(join(directory, name)),
+  );
+  const tools = [...others, tool];
+  const files = tools.map((name) => ({
+    asset: `${name}-${PLATFORM}`,
+    path: join(directory, name),
     // In the same folder, so that the rename replaces the file in one step.
-    temporary: join(directory, `.${tool}-${process.pid}.download`),
+    temporary: join(directory, `.${name}-${process.pid}.download`),
   }));
   const updated = files.map(({ path }) => path);
   if (input.dryRun) return { dryRun: true, ...about, updated };
@@ -173,6 +198,7 @@ export async function updateRelease(
   const [sums, ...contents] = await download(
     fetch,
     latest,
+    names(updated),
     ["SHA256SUMS", ...files.map(({ asset }) => asset)],
     progress,
   );
@@ -182,7 +208,7 @@ export async function updateRelease(
       .update(contents[index]!)
       .digest("hex");
     if (!lines.includes(`${hash}  ${asset}`)) {
-      throw new LocalCommandError(
+      throw new UpdateError(
         `${asset} of v${latest} does not match its checksum. Nothing was replaced.`,
       );
     }
@@ -195,8 +221,8 @@ export async function updateRelease(
     // A new file each: writing into the running binary would make macOS kill it.
     for (const { temporary, path } of files) await rename(temporary, path);
   } catch (error) {
-    throw new LocalCommandError(
-      `Could not replace the files in ${directory}: ${error instanceof Error ? error.message : error}. Run asc update again to finish.`,
+    throw new UpdateError(
+      `Could not replace the files in ${directory}: ${error instanceof Error ? error.message : error}. Run ${tool} update again to finish.`,
     );
   } finally {
     for (const { temporary } of files) await rm(temporary, { force: true });
@@ -204,19 +230,22 @@ export async function updateRelease(
   return { dryRun: false, ...about, updated };
 }
 
-/** The line `asc update` prints: people run it, so it is not JSON. */
-export function describeUpdate({
-  dryRun,
-  current,
-  latest,
-  directory,
-  updated,
-}: Awaited<ReturnType<typeof updateRelease>>): string {
+/** The line `update` prints: people run it, so it is not JSON. */
+export function describeUpdate(
+  tool: Tool,
+  {
+    dryRun,
+    current,
+    latest,
+    directory,
+    updated,
+  }: Awaited<ReturnType<typeof updateRelease>>,
+): string {
   if (!latest) return "There is no release to update to yet.";
   if (updated.length > 0) {
-    return `${dryRun ? "Would update" : "Updated"} asc and aso from ${current} to ${latest} in ${directory}.`;
+    return `${dryRun ? "Would update" : "Updated"} ${names(updated)} from ${current} to ${latest} in ${directory}.`;
   }
   return isNewer(current, latest)
-    ? `asc ${current} is newer than the latest release, ${latest}.`
-    : `asc ${current} is already the latest release.`;
+    ? `${tool} ${current} is newer than the latest release, ${latest}.`
+    : `${tool} ${current} is already the latest release.`;
 }

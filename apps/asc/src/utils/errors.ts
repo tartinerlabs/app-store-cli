@@ -1,3 +1,5 @@
+import { UpdateError } from "@repo/update";
+
 type ErrorKind =
   | "invalid_input"
   | "auth"
@@ -210,7 +212,7 @@ export function classifyError(error: unknown): ClassifiedError {
       message: `${error.message}${appleDetail(error.detail)}`,
     };
   }
-  if (error instanceof LocalCommandError) {
+  if (error instanceof LocalCommandError || error instanceof UpdateError) {
     return { kind: "unavailable", message: error.message };
   }
   if (error instanceof WaitTimeoutError) {

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { updateNotifier } from "@repo/update/check";
 import { createAppStoreClient } from "./appstore/client.ts";
 import { createProgram } from "./cli.ts";
 
@@ -11,4 +12,9 @@ const client = createAppStoreClient({
     console.error(`Retrying in ${seconds}s: ${reason}`),
 });
 
-await createProgram(client).parseAsync();
+const updates = updateNotifier("aso", fetch);
+
+await createProgram(client, {
+  checkUpdate: updates.checkUpdate,
+}).parseAsync();
+updates.stop();
