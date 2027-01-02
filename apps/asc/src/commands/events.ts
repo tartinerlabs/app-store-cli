@@ -3,6 +3,7 @@ import {
   type AscClient,
   type AscDocument,
   type AscResource,
+  allPages,
   pageInfo,
 } from "../asc/client.ts";
 import {
@@ -184,13 +185,18 @@ async function readEvent(client: AscClient, eventId: string) {
   return shapeEvent(data);
 }
 
-/** An app's event, read through the app, which also checks it belongs there. */
+/**
+ * An app's event, found in the app's own list, which also checks it belongs
+ * there. Apple ignores `filter[id]` on this list and cannot include an event's
+ * app, so this reads the whole list and compares the id.
+ */
 async function readAppEvent(client: AscClient, appId: string, eventId: string) {
-  const response = await client.get<AscDocument<EventAttributes>>(
+  const { data } = await allPages<EventAttributes>(
+    client,
     `/v1/apps/${appId}/appEvents`,
-    { "fields[appEvents]": EVENT_FIELDS, "filter[id]": eventId, limit: 1 },
+    { "fields[appEvents]": EVENT_FIELDS, limit: 200 },
   );
-  const event = response.data[0];
+  const event = data.find(({ id }) => id === eventId);
   if (!event) {
     throw new NotFoundError(
       `App ${appId} has no in-app event ${eventId}; the events command lists them.`,

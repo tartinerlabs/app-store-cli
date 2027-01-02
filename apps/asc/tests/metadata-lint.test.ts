@@ -105,7 +105,7 @@ describe("lintListing", () => {
   it("blocks a keyword field over 100 characters", async () => {
     const result = await lint({
       locales: [{ locale: "en-US", fields: { keywords: "ab,".repeat(34) } }],
-      copyright: `${new Date().getFullYear()} Example Ltd`,
+      copyright: "2026 Example Ltd",
     });
     expect(result.findings).toEqual([
       expect.objectContaining({
