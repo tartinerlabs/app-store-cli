@@ -4783,10 +4783,12 @@ const EVENT_CARD = "EVENT_CARD_PROFILE";
 /**
  * In-app event E1 of app 123 with en-US localization EL1, on top of the
  * screenshots mock for the asset library, with ref data for event placements.
+ * With `olderEvent`, the published event E0 comes first, on a page of its own.
  */
 function eventsClient({
   state = "DRAFT",
   cardPlaced = false,
+  olderEvent = false,
   drafts = [] as { id: string; items: Record<string, unknown>[] }[],
 } = {}) {
   const base = screenshotsClient();
@@ -4825,10 +4827,28 @@ function eventsClient({
   };
   const get = vi.fn((path: string, query: Record<string, unknown> = {}) => {
     if (path === "/v1/apps/123/appEvents") {
-      const id = query["filter[id]"];
+      // As Apple does, this ignores filter[id].
+      const self = "https://api.appstoreconnect.apple.com/v1/x";
+      if (olderEvent && query.cursor === undefined) {
+        return Promise.resolve({
+          data: [
+            {
+              ...event,
+              id: "E0",
+              attributes: {
+                ...event.attributes,
+                referenceName: "Autumn challenge",
+                eventState: "PUBLISHED",
+              },
+            },
+          ],
+          links: { self, next: `${self}?cursor=C2` },
+          meta: { paging: { total: 4, limit: 1, nextCursor: "C2" } },
+        });
+      }
       return Promise.resolve({
-        data: id === undefined || id === "E1" ? [event] : [],
-        links: { self: "https://api.appstoreconnect.apple.com/v1/x" },
+        data: [event],
+        links: { self },
         meta: { paging: { total: 4, limit: 50 } },
       });
     }
@@ -5454,6 +5474,35 @@ describe("events upload", () => {
     }
   });
 
+  it("should find the event behind an older one of the app", async () => {
+    const { client, provider } = eventsClient({ olderEvent: true });
+    const dir = await folder(["EVENT_CARD_ASSET.png"]);
+    const dry = await run(
+      ["events", "upload", "123", "E1", "--dir", dir, "--dry-run"],
+      provider,
+    );
+    expect(dry.exitCode).toBe(0);
+    expect(JSON.parse(dry.stdout).event).toEqual(EVENT_E1);
+    expect(client.post).not.toHaveBeenCalled();
+    const result = await run(
+      ["events", "upload", "123", "E1", "--dir", dir],
+      provider,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(client.post).toHaveBeenCalledWith(
+      "/v1/appAssetLibraryPlacements",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          relationships: expect.objectContaining({
+            appEventLocalization: {
+              data: { type: "appEventLocalizations", id: "EL1" },
+            },
+          }),
+        }),
+      }),
+    );
+  });
+
   it("should stop when the event already has its one card", async () => {
     const { client, provider } = eventsClient({ cardPlaced: true });
     const result = await run(
@@ -5531,6 +5580,38 @@ describe("events submit", () => {
       reviewSubmissionId: "RS9",
       state: "WAITING_FOR_REVIEW",
     });
+  });
+
+  it("should find the event behind an older one of the app", async () => {
+    const { client, provider } = eventsClient({ olderEvent: true });
+    const dry = await run(
+      ["events", "submit", "123", "E1", "--dry-run"],
+      provider,
+    );
+    expect(dry.exitCode).toBe(0);
+    expect(JSON.parse(dry.stdout).event).toEqual(EVENT_E1);
+    expect(client.post).not.toHaveBeenCalled();
+    const result = await run(["events", "submit", "123", "E1"], provider);
+    expect(result.exitCode).toBe(0);
+    expect(client.post).toHaveBeenCalledWith("/v1/reviewSubmissionItems", {
+      data: {
+        type: "reviewSubmissionItems",
+        relationships: {
+          reviewSubmission: { data: { type: "reviewSubmissions", id: "RS9" } },
+          appEvent: { data: { type: "appEvents", id: "E1" } },
+        },
+      },
+    });
+  });
+
+  it("should refuse an event that is not the app's", async () => {
+    const { client, provider } = eventsClient({ olderEvent: true });
+    const result = await run(["events", "submit", "123", "E7"], provider);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "[not_found] App 123 has no in-app event E7",
+    );
+    expect(client.post).not.toHaveBeenCalled();
   });
 
   it("should explain a refused submission, such as Apple's limit on events", async () => {

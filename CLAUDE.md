@@ -92,7 +92,7 @@ Mocked tests accept any path, query or body, so they do not show that Apple will
 
 - Apple returns a resource's relationships only when `include` names them, even if `fields[...]` lists them. Attributes come back only when they are in `fields[...]`, if the request sends it.
 - Names vary by endpoint: an in-app purchase is `inAppPurchaseV2` in some relationships and `inAppPurchase` in others, and an upload is committed with `sourceFileChecksum`, `sourceFileChecksums` or neither. Take them from Apple's OpenAPI spec (4.6.1 was used so far), not from a similar command.
-- `filter[...]` is not always an exact match: `filter[identifier]` also matches prefixes. Compare the value before acting on what comes back.
+- `filter[...]` is not always an exact match: `filter[identifier]` also matches prefixes, and an app's `appEvents` ignores `filter[id]`. Compare the value before acting on what comes back.
 - Dates carry mixed UTC offsets. Compare them with `Date.parse`, not as strings.
 - In-app purchases, subscriptions and subscription groups keep their names and descriptions in versions, which are what goes to review (`VersionKind` in `src/asc/purchases.ts`). Apple's documentation, but not its spec, marks the older requests as deprecated: `inAppPurchaseSubmissions`, `subscriptionSubmissions`, and localizations and images read from or written to the product itself.
 - `appScreenshotSets`, `appPreviewSets`, `appEventScreenshots`, `appEventVideoClips` and `subscriptionAvailabilities` are deprecated. Screenshots, app previews and event media go through the App Asset Library in `src/asc/media.ts`; App Clip and Game Center images, review screenshots and review attachments have their own endpoints.
